@@ -6,6 +6,8 @@ on:
     paths:
       - backend/**
       - deploy/huggingface/**
+      - .dockerignore
+      - scripts/check_runtime.py
       - .github/workflows/deploy-backend.yml
   workflow_dispatch:
 
@@ -39,6 +41,9 @@ jobs:
           done
           docker logs bidpilot-api
           exit 1
+
+      - name: Exercise private workspace and OCR in the production image
+        run: docker exec -i bidpilot-api python - < scripts/check_runtime.py
 
       - name: Stop container
         if: always()
@@ -74,9 +79,8 @@ jobs:
           mkdir -p .hf-stage
           cp deploy/huggingface/Dockerfile .hf-stage/Dockerfile
           cp deploy/huggingface/README.md .hf-stage/README.md
-          cp -R backend .hf-stage/backend
-          find .hf-stage -type d -name __pycache__ -prune -exec rm -rf {} +
-          find .hf-stage -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
+          cp .dockerignore .hf-stage/.dockerignore
+          git archive HEAD backend | tar -x -C .hf-stage
 
       - name: Upload to Hugging Face Space
         if: steps.credential.outputs.available == 'true'

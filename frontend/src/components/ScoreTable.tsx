@@ -7,39 +7,50 @@ interface ScoreTableProps {
 }
 
 export default function ScoreTable({ items, highValueItems = [] }: ScoreTableProps) {
-  if (!items.length) return <div className="text-sm text-gray-400 py-4">暂无评分数据</div>;
+  if (!items.length) return <div className="text-sm text-slate-600 p-5">暂无评分数据</div>;
 
   const highNames = new Set(highValueItems.map((h) => h.item));
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b bg-gray-50">
-            <th className="text-left py-2 px-3 font-medium text-gray-600">评分项</th>
-            <th className="text-center py-2 px-3 font-medium text-gray-600">分值</th>
-            <th className="text-center py-2 px-3 font-medium text-gray-600">权重</th>
-            <th className="text-left py-2 px-3 font-medium text-gray-600">得分策略</th>
+      <table role="table" aria-label="评分细则" className="report-table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader" className="text-left">评分项</th>
+            <th role="columnheader" className="text-center">分值或占比</th>
+            <th role="columnheader" className="text-center">权重</th>
+            <th role="columnheader" className="text-left">得分策略</th>
           </tr>
         </thead>
-        <tbody>
-          {items.map((item, i) => (
-            <tr key={i} className={`border-b hover:bg-gray-50 ${highNames.has(item.item) ? 'bg-blue-50/50' : ''}`}>
-              <td className="py-2 px-3">
-                {highNames.has(item.item) && <span className="text-amber-500 mr-1">★</span>}
-                {item.item}
-              </td>
-              <td className="py-2 px-3 text-center font-medium">{item.score}</td>
-              <td className="py-2 px-3 text-center">
-                <span className={`px-1.5 py-0.5 rounded text-xs ${
-                  item.weight === '高' ? 'bg-red-100 text-red-700' : item.weight === '中' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'
-                }`}>
-                  {item.weight}
-                </span>
-              </td>
-              <td className="py-2 px-3 text-gray-500 max-w-xs">{item.strategy || '-'}</td>
-            </tr>
-          ))}
+        <tbody role="rowgroup">
+          {items.map((item, i) => {
+            const weightCls =
+              item.weight === '高'
+                ? 'badge badge-high'
+                : item.weight === '中'
+                  ? 'badge badge-medium'
+                  : 'badge badge-neutral';
+            const isHigh = highNames.has(item.item);
+            return (
+              <tr
+                role="row"
+                key={i}
+                className={isHigh ? 'border-l-[3px] border-l-[#1E4B8F] bg-[#F7F9FC]/60' : undefined}
+              >
+                <td role="cell">
+                  <span className="font-medium text-[#0A2540]">{item.item}</span>
+                  {item.location && <small className="block text-[#697386] mt-0.5">{item.location}</small>}
+                </td>
+                <td role="cell" data-label="分值或占比" className="col-nowrap text-center font-semibold text-[#0A2540] tabular-nums">
+                  {item.score}{item.unit || '分'}
+                </td>
+                <td role="cell" data-label="权重" className="col-nowrap text-center">
+                  <span className={weightCls}>{item.weight}</span>
+                </td>
+                <td role="cell" data-label="得分策略">{item.strategy || '-'}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

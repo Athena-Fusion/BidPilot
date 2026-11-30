@@ -1,22 +1,33 @@
-import React, { useRef } from 'react';
-import { Upload, FileText, ShieldCheck } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Upload } from 'lucide-react';
 
 interface FileUploaderProps {
   onFileSelect: (file: File) => void;
   onValidationError?: (message: string) => void;
+  disabled?: boolean;
   accept?: string;
   maxSizeBytes?: number;
+  compact?: boolean;
 }
 
 export default function FileUploader({
   onFileSelect,
   onValidationError,
+  disabled = false,
   accept = '.txt,.md,.docx,.pdf',
-  maxSizeBytes = 10 * 1024 * 1024,
+  maxSizeBytes = 50 * 1024 * 1024,
+  compact = false,
 }: FileUploaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const maxMb = Math.floor(maxSizeBytes / 1024 / 1024);
 
   const validateAndSelect = (file: File) => {
+    if (disabled) return;
+    if (!file.size) {
+      onValidationError?.('文件为空，请重新选择。');
+      return;
+    }
     const extension = `.${file.name.split('.').pop()?.toLowerCase() || ''}`;
     const acceptedExtensions = accept.split(',').map((item) => item.trim().toLowerCase());
     if (!acceptedExtensions.includes(extension)) {
@@ -24,7 +35,7 @@ export default function FileUploader({
       return;
     }
     if (file.size > maxSizeBytes) {
-      onValidationError?.(`文件不能超过 ${Math.floor(maxSizeBytes / 1024 / 1024)} MB`);
+      onValidationError?.(`文件不能超过 ${maxMb} MB`);
       return;
     }
     onFileSelect(file);
@@ -38,28 +49,35 @@ export default function FileUploader({
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
+    setDragging(false);
     const file = e.dataTransfer.files[0];
     if (file) validateAndSelect(file);
   };
 
   return (
-    <button
-      type="button"
-      className="group w-full border-2 border-dashed border-slate-200 bg-slate-50/70 rounded-2xl p-7 text-center hover:border-primary-400 hover:bg-primary-50/60 transition-all cursor-pointer focus-ring"
-      onClick={() => inputRef.current?.click()}
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={handleDrop}
-    >
-      <input ref={inputRef} type="file" accept={accept} onChange={handleChange} className="hidden" />
-      <div className="mx-auto mb-3 h-11 w-11 rounded-xl bg-white border border-slate-200 shadow-sm grid place-items-center group-hover:scale-105 group-hover:border-primary-200 transition-all">
-        <Upload className="text-primary-600" size={20} />
-      </div>
-      <p className="text-sm font-semibold text-slate-700">上传招标文件</p>
-      <p className="text-xs text-slate-500 mt-1">点击选择或直接拖拽到此处</p>
-      <div className="mt-4 flex items-center justify-center gap-3 text-[11px] text-slate-400">
-        <span className="inline-flex items-center gap-1"><FileText size={12} /> txt · md · docx · pdf</span>
-        <span className="inline-flex items-center gap-1"><ShieldCheck size={12} /> 最大 {Math.floor(maxSizeBytes / 1024 / 1024)} MB</span>
-      </div>
-    </button>
+    <>
+      <input ref={inputRef} type="file" accept={accept} disabled={disabled} onChange={handleChange} hidden />
+      <button
+        disabled={disabled}
+        type="button"
+        className={`analysis-upload${compact ? ' analysis-upload-compact' : ''}`}
+        data-dragging={dragging}
+        onClick={() => inputRef.current?.click()}
+        onDragOver={(e) => {
+          e.preventDefault();
+          if (!disabled && !dragging) setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={handleDrop}
+      >
+        <span className="analysis-upload-icon" aria-hidden="true">
+          <Upload size={compact ? 14 : 17} />
+        </span>
+        <span>
+          <strong>上传招标文件</strong>
+          <small>{compact ? `TXT / MD / DOCX / PDF ≤ ${maxMb} MB` : `支持拖放。TXT、MD、DOCX、PDF，最大 ${maxMb} MB`}</small>
+        </span>
+      </button>
+    </>
   );
 }

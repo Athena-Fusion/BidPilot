@@ -1,8 +1,11 @@
 """TenderService - 招标分析编排服务"""
+
 import time
 import uuid
 import logging
-from backend.agents.base_agent import AgentContext
+from backend.agents.base_agent import AgentContext, MODEL_TEXT_LIMIT, llm_client
+from backend.services.model_source import prepare_source
+from backend.services.source_clauses import annotate_source_blocks
 from backend.models.schemas import AgentTrace
 from backend.agents.tender_parser_agent import TenderParserAgent
 from backend.agents.requirement_agent import RequirementAgent
@@ -14,10 +17,10 @@ from backend.agents.business_agent import BusinessAgent
 from backend.agents.response_table_agent import ResponseTableAgent
 from backend.agents.compliance_agent import ComplianceAgent
 from backend.agents.report_agent import ReportAgent
-from backend.services.document_loader import DocumentLoader
+from backend.services.document_loader import DocumentLoader, DocumentReadError
 from backend.services.knowledge_service import KnowledgeService
 from backend.services.export_service import ExportService
-from backend.models.schemas import AnalysisResult, BasicInfo, RequirementItem, ScoringResult, StrategyResult, SolutionResult, BusinessResponse, ResponseTables, ComplianceResult, Reports
+from backend.models.schemas import AnalysisResult
 from backend.config import MOCK_MODE
 
 logger = logging.getLogger(__name__)
@@ -38,136 +41,103 @@ class TenderService:
         self.compliance = ComplianceAgent()
         self.report = ReportAgent()
 
-    async def analyze(self, tender_id: str, tender_text: str = "") -> AnalysisResult:
+    async def analyze(
+        self,
+        tender_id: str,
+        tender_text: str = "",
+        persist_reports: bool = True,
+        blocks=None,
+        local_only: bool = False,
+    ) -> AnalysisResult:
         """执行完整分析流程"""
-        task_id = f"analysis_{uuid.uuid4().hex[:8]}"
+        task_id = f"analysis_{uuid.uuid4().hex}"
         trace = []
         previous_outputs = {}
 
         # 1. 加载招标文件
         if not tender_text:
-            try:
-                tender_text = await DocumentLoader.load_from_sample(tender_id)
-            except FileNotFoundError as exc:
-                raise ValueError(str(exc)) from exc
-
-        if not tender_text:
-            return AnalysisResult(task_id=task_id, tender_id=tender_id, mode="mock" if MOCK_MODE else "llm")
+            tender_text = await DocumentLoader.load_from_sample(tender_id)
+        if not tender_text.strip():
+            raise DocumentReadError("未提取到可分析的正文。")
 
         # 2. 知识库检索
         knowledge_refs = await KnowledgeService.search(tender_text)
 
-        # 3. 依次执行各Agent
-        ctx = AgentContext(tender_id=tender_id, tender_text=tender_text, knowledge_refs=[kr.model_dump() for kr in knowledge_refs])
-
-        # TenderParserAgent
-        t0 = time.time()
-        r = await self.parser.run(ctx)
-        basic_info = BasicInfo(**(r.output or {}))
-        ctx.basic_info = r.output or {}
-        previous_outputs["basic_info"] = r.output or {}
-        trace.append(AgentTrace(agent=r.agent, status="completed", summary=r.summary, duration_ms=int((time.time()-t0)*1000), references=r.references))
-
-        # RequirementAgent
-        t0 = time.time()
-        r = await self.requirement.run(ctx)
-        requirements_data = r.output or []
-        ctx.requirements = requirements_data
-        previous_outputs["requirements"] = requirements_data
-        trace.append(AgentTrace(agent=r.agent, status="completed", summary=r.summary, duration_ms=int((time.time()-t0)*1000), references=r.references))
-
-        # ScoringAgent
-        t0 = time.time()
-        r = await self.scoring.run(ctx)
-        scoring = ScoringResult(**(r.output or {}))
-        ctx.scoring = r.output or {}
-        previous_outputs["scoring"] = r.output or {}
-        trace.append(AgentTrace(agent=r.agent, status="completed", summary=r.summary, duration_ms=int((time.time()-t0)*1000), references=r.references))
-
-        # RiskAgent
-        t0 = time.time()
-        r = await self.risk.run(ctx)
-        risks_data = r.output or []
-        ctx.risks = risks_data
-        previous_outputs["risks"] = risks_data
-        trace.append(AgentTrace(agent=r.agent, status="completed", summary=r.summary, duration_ms=int((time.time()-t0)*1000), references=r.references))
-
-        # StrategyAgent
-        t0 = time.time()
-        r = await self.strategy.run(ctx)
-        strategy = StrategyResult(**(r.output or {}))
-        previous_outputs["strategy"] = r.output or {}
-        trace.append(AgentTrace(agent=r.agent, status="completed", summary=r.summary, duration_ms=int((time.time()-t0)*1000), references=r.references))
-
-        # SolutionAgent
-        t0 = time.time()
-        r = await self.solution.run(ctx)
-        solution = SolutionResult(**(r.output or {}))
-        previous_outputs["solution"] = r.output or {}
-        trace.append(AgentTrace(agent=r.agent, status="completed", summary=r.summary, duration_ms=int((time.time()-t0)*1000), references=r.references))
-
-        # BusinessAgent
-        t0 = time.time()
-        r = await self.business.run(ctx)
-        business_response = BusinessResponse(**(r.output or {}))
-        previous_outputs["business_response"] = r.output or {}
-        trace.append(AgentTrace(agent=r.agent, status="completed", summary=r.summary, duration_ms=int((time.time()-t0)*1000), references=r.references))
-
-        # ResponseTableAgent
-        t0 = time.time()
-        r = await self.response_table.run(ctx)
-        response_tables = ResponseTables(**(r.output or {}))
-        previous_outputs["response_tables"] = r.output or {}
-        trace.append(AgentTrace(agent=r.agent, status="completed", summary=r.summary, duration_ms=int((time.time()-t0)*1000), references=r.references))
-
-        # ComplianceAgent
-        t0 = time.time()
-        r = await self.compliance.run(ctx)
-        compliance = ComplianceResult(**(r.output or {}))
-        previous_outputs["compliance"] = r.output or {}
-        trace.append(AgentTrace(agent=r.agent, status="completed", summary=r.summary, duration_ms=int((time.time()-t0)*1000), references=r.references))
-
-        # ReportAgent
-        t0 = time.time()
+        ctx = AgentContext(
+            tender_id=tender_id,
+            tender_text=tender_text,
+            knowledge_refs=[ref.model_dump() for ref in knowledge_refs],
+        )
+        if blocks:
+            ctx.source_blocks = annotate_source_blocks(
+                [b.model_dump(exclude_none=True) for b in blocks]
+            )
+        ctx.local_only = local_only
+        if not (MOCK_MODE or local_only):
+            await prepare_source(ctx, llm_client.chat, MODEL_TEXT_LIMIT)
+        elif local_only:
+            ctx.source_note = "本次分析在工作区内使用规则处理。"
         ctx.previous_outputs = previous_outputs
-        r = await self.report.run(ctx)
-        reports = Reports(**(r.output or {}))
-        previous_outputs["reports"] = r.output or {}
-        trace.append(AgentTrace(agent=r.agent, status="completed", summary=r.summary, duration_ms=int((time.time()-t0)*1000), references=r.references))
+        steps = [
+            ("basic_info", self.parser),
+            ("requirements", self.requirement),
+            ("scoring", self.scoring),
+            ("risks", self.risk),
+            ("strategy", self.strategy),
+            ("solution", self.solution),
+            ("business_response", self.business),
+            ("response_tables", self.response_table),
+            ("compliance", self.compliance),
+            ("reports", self.report),
+        ]
+        mode = "mock" if MOCK_MODE or local_only else "llm"
+        fallbacks = 0
+        from_original = 0
+        for field, agent in steps:
+            started = time.monotonic()
+            if field == "reports":
+                model_steps = sum(step.uses_model for _, step in steps)
+                if fallbacks:
+                    mode = (
+                        "mock" if fallbacks + from_original == model_steps else "mixed"
+                    )
+                elif from_original and not (MOCK_MODE or local_only):
+                    mode = "mixed"
+                previous_outputs["mode"] = mode
+                previous_outputs["source_note"] = ctx.source_note
+            result = await agent.run(ctx)
+            previous_outputs[field] = result.output
+            if field in {"basic_info", "requirements", "scoring", "risks"}:
+                setattr(ctx, field, result.output)
+            fallbacks += int(result.used_fallback)
+            from_original += int(result.verified_source)
+            trace.append(
+                AgentTrace(
+                    agent=agent.name,
+                    status="fallback" if result.used_fallback else "completed",
+                    summary=result.summary,
+                    references=result.references,
+                    duration_ms=round((time.monotonic() - started) * 1000),
+                )
+            )
 
-        # 导出报告
-        exported_files = []
-        try:
-            exported_files = await ExportService.export_reports(task_id, reports.model_dump())
-        except Exception as e:
-            logger.error(f"导出报告失败: {e}")
-
-        result = AnalysisResult(
+        analysis = AnalysisResult(
             task_id=task_id,
             tender_id=tender_id,
-            tender_name=basic_info.project_name,
-            mode="mock" if MOCK_MODE else "llm",
-            basic_info=basic_info,
-            requirements=[RequirementItem(**d) for d in requirements_data if isinstance(d, dict)],
-            scoring=scoring,
-            risks=risks_data,
-            strategy=strategy,
-            solution=solution,
-            business_response=business_response,
-            response_tables=response_tables,
-            compliance=compliance,
-            reports=reports,
+            tender_name=ctx.basic_info["project_name"],
             agent_trace=trace,
-            knowledge_refs=[kr.model_dump() for kr in knowledge_refs],
+            knowledge_refs=knowledge_refs,
+            **previous_outputs,
         )
-
-        # Store result for later retrieval
-        self._last_result = result
-
-        return result
-
-    def get_last_result(self) -> AnalysisResult | None:
-        return getattr(self, '_last_result', None)
+        # 导出报告
+        try:
+            if persist_reports:
+                await ExportService.export_reports(
+                    task_id, analysis.reports.model_dump()
+                )
+        except OSError:
+            logger.exception("无法保存报告到输出目录")
+        return analysis
 
 
 # 全局服务实例

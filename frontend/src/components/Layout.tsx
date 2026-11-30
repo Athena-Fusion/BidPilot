@@ -1,75 +1,231 @@
-import React from 'react';
-import { NavLink } from 'react-router-dom';
-import { LayoutDashboard, FileSearch, ShieldAlert, Target, FileText, CheckSquare, Sparkles } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, NavLink, useLocation, useNavigationType } from 'react-router-dom';
+import {
+  Compass,
+  LayoutGrid,
+  Menu,
+  PenLine,
+  Scale,
+  ScanSearch,
+  ShieldAlert,
+  Table2,
+  UserRound,
+  X,
+} from 'lucide-react';
+import { session } from '../api/session';
+import { USE_STATIC_MOCK } from '../api/client';
+import { reportPages } from '../reportNavigation';
+import { getStoredAnalysisResult } from '../utils/storage';
 
 const navItems = [
-  { path: '/', label: '工作台', icon: LayoutDashboard },
-  { path: '/analysis', label: '招标分析', icon: FileSearch },
-  { path: '/risk', label: '风险审查', icon: ShieldAlert },
-  { path: '/strategy', label: '投标策略', icon: Target },
-  { path: '/document', label: '标书生成', icon: FileText },
-  { path: '/compliance', label: '合规审查', icon: CheckSquare },
+  { path: '/', label: '工作台', icon: LayoutGrid },
+  { path: '/analysis', label: '招标分析', icon: ScanSearch },
+  { path: '/responses', label: '条款响应表', icon: Table2 },
 ];
 
-interface LayoutProps {
-  children: React.ReactNode;
-  mockMode?: boolean;
-}
+const reportIcons: Record<string, typeof ShieldAlert> = {
+  '/risk': ShieldAlert,
+  '/strategy': Compass,
+  '/document': PenLine,
+  '/compliance': Scale,
+};
 
-export default function Layout({ children, mockMode = true }: LayoutProps) {
+export default function Layout({ children, modeLabel }: { children: ReactNode; modeLabel: string }) {
+  const { pathname } = useLocation();
+  const navigation = useNavigationType();
+  const [open, setOpen] = useState(false);
+  const [activeAnalysis, setActiveAnalysis] = useState(getStoredAnalysisResult);
+  const main = useRef<HTMLElement>(null);
+  const menu = useRef<HTMLButtonElement>(null);
+  const topbar = useRef<HTMLElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
+  const previous = useRef(pathname);
+  const report = reportPages.find((item) => item.path === pathname);
+  const current =
+    report?.label ||
+    navItems.find((item) => pathname === item.path || pathname.startsWith(item.path + '/'))?.label ||
+    (pathname === '/workspace' ? '我的工作区' : '页面未找到');
+
+  useLayoutEffect(() => {
+    document.title = current + ' · BidPilot';
+    setActiveAnalysis(getStoredAnalysisResult());
+    if (previous.current === pathname) return;
+    previous.current = pathname;
+    setOpen(false);
+    if (navigation !== 'POP') window.scrollTo(0, 0);
+    main.current?.focus({ preventScroll: true });
+  }, [pathname, navigation, current]);
+
+  useEffect(() => {
+    const sync = () => setActiveAnalysis(getStoredAnalysisResult());
+    window.addEventListener('bidpilot:analysis-changed', sync);
+    return () => window.removeEventListener('bidpilot:analysis-changed', sync);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    function outside(e: PointerEvent) {
+      const target = e.target as Node;
+      if (!topbar.current?.contains(target) && !sidebar.current?.contains(target)) {
+        setOpen(false);
+      }
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        menu.current?.focus();
+      }
+    }
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [open]);
+
+  const member = session();
+  const accountState = { from: pathname === '/workspace' ? '/responses' : pathname };
+  const statusTone = modeLabel.includes('未连接')
+    ? 'offline'
+    : modeLabel.includes('正在连接')
+      ? 'connecting'
+      : 'online';
+  const highRiskCount = activeAnalysis ? activeAnalysis.risks.filter((r) => r.severity === 'high').length : 0;
+
   return (
-    <div className="min-h-screen flex">
-      {/* 侧边栏 */}
-      <aside className="hidden lg:flex w-64 glass-sidebar text-white flex-col flex-shrink-0 sticky top-0 h-screen">
-        <div className="px-5 pt-6 pb-5 border-b border-slate-700/70">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-blue-400 to-primary-700 shadow-lg shadow-blue-950/30 grid place-items-center">
-              <Sparkles size={19} strokeWidth={2.5} />
-            </div>
-            <div>
-              <h1 className="text-lg font-bold tracking-tight">BidPilot</h1>
-              <p className="text-[11px] text-slate-400 mt-0.5">智能投标工作台</p>
-            </div>
+    <div className="app-shell">
+      <a
+        href="#main-content"
+        className="shell-skip"
+        onClick={(event) => {
+          event.preventDefault();
+          setOpen(false);
+          main.current?.focus();
+        }}
+      >
+        跳至主要内容
+      </a>
+
+      <header ref={topbar} className="shell-topbar">
+        <button
+          className="shell-menu"
+          ref={menu}
+          type="button"
+          aria-expanded={open}
+          aria-controls="work-navigation"
+          aria-label={open ? '关闭导航' : '打开导航'}
+          onClick={() => setOpen(!open)}
+        >
+          {open ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
+        </button>
+        <Link to="/" className="shell-topbar-brand" onClick={() => setOpen(false)}>
+          <img className="shell-mark" src={import.meta.env.BASE_URL + 'favicon.svg'} alt="" />
+          <strong>BidPilot</strong>
+        </Link>
+        {!USE_STATIC_MOCK && (
+          <NavLink
+            to="/workspace"
+            state={accountState}
+            onClick={() => setOpen(false)}
+            className="shell-topbar-account"
+          >
+            <UserRound size={15} aria-hidden="true" />
+            <span>{member?.name || '登录工作区'}</span>
+          </NavLink>
+        )}
+      </header>
+
+      <div className="shell-scrim" data-open={open} aria-hidden="true" onClick={() => setOpen(false)} />
+
+      <aside ref={sidebar} className="shell-sidebar" data-open={open}>
+        <Link to="/" className="shell-sidebar-brand" onClick={() => setOpen(false)}>
+          <img className="shell-mark" src={import.meta.env.BASE_URL + 'favicon.svg'} alt="" />
+          <span>
+            <strong>BidPilot</strong>
+            <small>政企投标工作台</small>
+          </span>
+        </Link>
+
+        <nav id="work-navigation" aria-label="工作台导航">
+          <div className="shell-nav-group">
+            <span className="shell-nav-title">工作</span>
+            {navItems.map(({ path, label, icon: Icon }) => (
+              <NavLink
+                key={path}
+                to={path}
+                end={path === '/'}
+                onClick={() => setOpen(false)}
+                className="shell-nav-link"
+              >
+                <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
+                <span>{label}</span>
+              </NavLink>
+            ))}
           </div>
-        </div>
-        <nav className="flex-1 px-3 py-5 space-y-1">
-          <p className="px-3 mb-3 text-[10px] font-bold tracking-[0.18em] text-slate-500">工作流</p>
-          {navItems.map(({ path, label, icon: Icon }) => (
-            <NavLink
-              key={path}
-              to={path}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                  isActive ? 'bg-primary-600 text-white shadow-lg shadow-blue-950/20' : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
-                }`
-              }
+
+          {activeAnalysis ? (
+            <Link
+              to="/analysis"
+              state={{ tenderId: activeAnalysis.tender_id }}
+              onClick={() => setOpen(false)}
+              className="shell-context is-active"
+              title={activeAnalysis.tender_name}
             >
-              <Icon size={18} />
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="p-4 border-t border-slate-700/70">
-          <div className={`flex items-center gap-2 text-xs px-3 py-2 rounded-lg ${mockMode ? 'bg-amber-400/10 text-amber-200' : 'bg-emerald-400/10 text-emerald-200'}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${mockMode ? 'bg-amber-300' : 'bg-emerald-300'}`} />
-            {mockMode ? '演示分析模式' : '真实模型模式'}
+              <span className="shell-context-eyebrow">
+                <span>当前项目</span>
+                {highRiskCount > 0 && <span className="text-[#B42318]">{highRiskCount} 高风险</span>}
+              </span>
+              <strong className="shell-context-title">{activeAnalysis.tender_name}</strong>
+              <span className="shell-context-meta">
+                {activeAnalysis.basic_info?.budget || `${activeAnalysis.risks.length} 项风险`}
+              </span>
+            </Link>
+          ) : (
+            <div className="shell-context-empty">当前未加载项目</div>
+          )}
+
+          <div className="shell-nav-group">
+            <span className="shell-nav-title">分析报告</span>
+            {reportPages.map(({ path, label }) => {
+              const Icon = reportIcons[path] || PenLine;
+              return (
+                <NavLink
+                  key={path}
+                  to={path}
+                  onClick={() => setOpen(false)}
+                  data-empty={!activeAnalysis || undefined}
+                  className="shell-nav-link"
+                >
+                  <Icon size={15} strokeWidth={1.75} aria-hidden="true" />
+                  <span>{label}</span>
+                </NavLink>
+              );
+            })}
           </div>
+        </nav>
+
+        <div className="shell-sidebar-foot">
+          <div className="shell-status-pill" role="status">
+            <span className="shell-status-dot" data-tone={statusTone} aria-hidden="true" />
+            <span>{modeLabel}</span>
+          </div>
+          {!USE_STATIC_MOCK && (
+            <NavLink
+              to="/workspace"
+              state={accountState}
+              onClick={() => setOpen(false)}
+              className="shell-account"
+            >
+              <UserRound size={15} aria-hidden="true" />
+              <span>{member?.name || '登录工作区'}</span>
+            </NavLink>
+          )}
         </div>
       </aside>
 
-      {/* 主内容区 */}
-      <main className="flex-1 min-w-0 overflow-auto">
-        <div className="lg:hidden sticky top-0 z-10 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-4 py-3">
-          <div className="flex items-center gap-2 text-white mb-3"><Sparkles size={16} className="text-blue-300" /><span className="font-semibold">BidPilot</span></div>
-          <nav className="flex gap-2 overflow-x-auto pb-0.5">
-            {navItems.map(({ path, label }) => (
-              <NavLink key={path} to={path} className={({ isActive }) => `whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium ${isActive ? 'bg-primary-600 text-white' : 'bg-slate-800 text-slate-300'}`}>
-                {label}
-              </NavLink>
-            ))}
-          </nav>
-        </div>
-        <div className="p-4 sm:p-6 lg:p-8">{children}</div>
+      <main id="main-content" ref={main} tabIndex={-1} className="shell-main">
+        {children}
       </main>
     </div>
   );

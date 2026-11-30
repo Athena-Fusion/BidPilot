@@ -7,35 +7,38 @@ interface ResponseTableProps {
 }
 
 const deviationConfig: Record<string, string> = {
-  '正偏离': 'bg-green-100 text-green-700',
-  '无偏离': 'bg-gray-100 text-gray-600',
-  '需人工确认': 'bg-amber-100 text-amber-700',
+  '正偏离': 'badge badge-brand',
+  '无偏离': 'badge badge-low',
+  '需人工确认': 'badge badge-medium',
 };
 
 export default function ResponseTable({ rows, title }: ResponseTableProps) {
-  if (!rows.length) return <div className="text-sm text-gray-400 py-4">暂无响应表数据</div>;
+  if (!rows.length) return <div className="text-sm text-[#697386] p-5">暂无响应表数据</div>;
 
   return (
     <div>
-      {title && <h4 className="text-sm font-medium text-gray-700 mb-2">{title}</h4>}
+      {title && <h4 className="text-sm font-medium text-[#0A2540] mb-2">{title}</h4>}
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b bg-gray-50">
-              <th className="text-center py-2 px-2 font-medium text-gray-600 w-10">序号</th>
-              <th className="text-left py-2 px-2 font-medium text-gray-600">招标要求</th>
-              <th className="text-left py-2 px-2 font-medium text-gray-600">响应内容</th>
-              <th className="text-center py-2 px-2 font-medium text-gray-600">偏离</th>
+        <table role="table" aria-label="条款响应明细" className="report-table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" className="text-center w-14">序号</th>
+              <th role="columnheader" className="text-left">招标要求</th>
+              <th role="columnheader" className="text-left">响应内容</th>
+              <th role="columnheader" className="text-center">偏离</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {rows.map((r) => (
-              <tr key={r.id} className="border-b hover:bg-gray-50">
-                <td className="py-2 px-2 text-center text-gray-400">{r.id}</td>
-                <td className="py-2 px-2 max-w-xs">{r.tender_requirement}</td>
-                <td className="py-2 px-2 text-gray-600 max-w-xs">{r.response}</td>
-                <td className="py-2 px-2 text-center">
-                  <span className={`inline-block px-2 py-0.5 rounded text-xs ${deviationConfig[r.deviation] || 'bg-gray-100 text-gray-600'}`}>
+              <tr role="row" key={r.id}>
+                <td role="cell" data-label="序号" className="col-nowrap text-center text-[#697386] font-medium tabular-nums">{r.id}</td>
+                <td role="cell" data-label="招标要求" className="whitespace-pre-line font-medium text-[#0A2540]">
+                  {r.tender_requirement}
+                  {r.source_location && <div className="mt-1 text-xs font-normal text-[#697386]">原文：{r.source_location}</div>}
+                </td>
+                <td role="cell" data-label="响应内容">{r.response}</td>
+                <td role="cell" data-label="偏离" className="col-nowrap text-center">
+                  <span className={deviationConfig[r.deviation] || (r.deviation ? 'badge badge-medium' : 'badge badge-neutral')}>
                     {r.deviation || '-'}
                   </span>
                 </td>

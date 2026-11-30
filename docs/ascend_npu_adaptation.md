@@ -96,7 +96,7 @@ uvicorn main:app --reload --port 8000
 
 - [x] LLMClient 模型调用抽象层
 - [x] OpenAI Compatible 接口支持
-- [x] 自定义模型接口预留
+- [x] 自定义 HTTP 接口，可接收 `model`、`system`、`prompt`、`stream: false` 并以 JSON 的 `response` 或 `content` 字段返回生成文本。将 `CUSTOM_MODEL_MODE` 设为 `true`，`OPENAI_COMPATIBLE_MODE` 设为 `false`，并填写完整推理端点；服务需要鉴权时填写 `LLM_API_KEY`。
 - [ ] 昇腾NPU实际部署测试
 - [ ] 模型提示工程优化
 - [ ] 推理性能基准测试

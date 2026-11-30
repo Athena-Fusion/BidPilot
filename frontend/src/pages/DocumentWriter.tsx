@@ -1,125 +1,252 @@
-import React, { useEffect, useState } from 'react';
-import type { AnalysisResult } from '../types';
+import { Link } from 'react-router-dom';
+import { useState } from 'react';
+import type { ReportFile } from '../types';
 import ReportViewer from '../components/ReportViewer';
 import ResponseTableComp from '../components/ResponseTable';
-import { api } from '../api/client';
-import { FileText, Download } from 'lucide-react';
+import { AlertCircle, Download, Info } from 'lucide-react';
 import { getStoredAnalysisResult } from '../utils/storage';
 import EmptyState from '../components/EmptyState';
+import ReportHeading from '../components/ReportHeading';
+import { api, USE_STATIC_MOCK } from '../api/client';
+import { downloadBlob } from '../api/worksheets';
+
+type WriterTab = 'draft' | 'tables' | 'preview';
+
+function jumpToChapter(index: number) {
+  const heading = document.getElementById(`draft-chapter-${index}`);
+  heading?.scrollIntoView({ block: 'start' });
+  heading?.focus({ preventScroll: true });
+}
 
 export default function DocumentWriter() {
-  const [result, setResult] = useState<AnalysisResult | null>(null);
-  const [exporting, setExporting] = useState(false);
-  const [exportMessage, setExportMessage] = useState('');
-  const [exportError, setExportError] = useState('');
+  const result = getStoredAnalysisResult();
+  const [wordError, setWordError] = useState('');
+  const [wordBusy, setWordBusy] = useState(false);
+  const [tab, setTab] = useState<WriterTab>('draft');
 
-  useEffect(() => {
-    const stored = getStoredAnalysisResult();
-    if (stored) setResult(stored);
-  }, []);
+  const download = (report: ReportFile) => {
+    downloadBlob(new Blob([report.content], { type: 'text/markdown;charset=utf-8' }), report.name);
+  };
 
-  const handleExport = async () => {
-    if (!result) return;
-    setExporting(true);
-    setExportMessage('');
-    setExportError('');
+  const downloadWord = async () => {
+    if (!result || USE_STATIC_MOCK) return;
+    setWordBusy(true);
+    setWordError('');
     try {
-      await api.exportMarkdown(result.task_id);
-      setExportMessage(
-        result.mode === 'static-mock'
-          ? '静态演示模式下，Markdown 报告已在页面中生成，可直接查看预览内容。'
-          : 'Markdown 报告已导出到 backend/data/outputs/' + result.task_id,
+      downloadBlob(
+        await api.exportDocx(result.task_id),
+        `${result.tender_name || result.task_id}-投标工作稿.docx`,
       );
-    } catch (e) {
-      setExportError(e instanceof Error ? e.message : '导出失败');
+    } catch (error) {
+      setWordError(error instanceof Error ? error.message : 'Word 导出失败，请重试。');
     } finally {
-      setExporting(false);
+      setWordBusy(false);
     }
   };
 
   if (!result) {
     return (
-      <div className="max-w-6xl mx-auto">
-        <h2 className="text-xl font-bold text-gray-900 mb-4">标书生成</h2>
-        <EmptyState title="暂无标书初稿" description="完成招标分析后，将在这里展示技术方案、商务响应、响应表和偏离表。" />
+      <div className="report-page">
+        <ReportHeading title="标书生成" />
+        <EmptyState
+          variant="document"
+          title="暂无标书初稿"
+          description="完成招标分析后，将在这里展示技术方案、商务响应与偏离表。"
+          highlights={[
+            { title: '技术方案初稿', desc: '按评分细则生成方案章节' },
+            { title: '商务技术响应表', desc: '逐条对照要求与偏离项' },
+            { title: '可编辑 Word 导出', desc: '保留表格与人工核验标记' },
+          ]}
+        />
       </div>
     );
   }
 
+  const totalTableRows =
+    result.business_response.items.length +
+    result.response_tables.technical_response.length +
+    result.response_tables.business_response.length;
+
   return (
-    <div className="max-w-6xl mx-auto">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2"><FileText size={20} /> 标书生成</h2>
-        <button onClick={handleExport} disabled={exporting} className="flex items-center gap-1 text-sm bg-primary-600 text-white px-4 py-2 rounded hover:bg-primary-700 disabled:opacity-50">
-          <Download size={14} /> {exporting ? '导出中...' : '导出Markdown'}
+    <div className="report-page">
+      <ReportHeading title="标书生成" project={result}>
+        <div className="ws-actions">
+          <button
+            onClick={downloadWord}
+            disabled={wordBusy || USE_STATIC_MOCK}
+            className="ws-button primary"
+            title={USE_STATIC_MOCK ? '连接后端后可生成 Word' : undefined}
+          >
+            <Download size={15} aria-hidden="true" /> {wordBusy ? '生成 Word…' : '下载可编辑 Word'}
+          </button>
+          <button
+            onClick={() =>
+              download({
+                name: `${result.tender_name || result.task_id}-投标报告.md`,
+                content: result.reports.files.map((file) => file.content).join('\n\n---\n\n'),
+              })
+            }
+            disabled={!result.reports.files.length}
+            className="ws-button"
+          >
+            下载全部报告
+          </button>
+        </div>
+      </ReportHeading>
+
+      {wordError && (
+        <div role="alert" className="callout is-danger mb-4">
+          <AlertCircle className="callout-icon" size={16} aria-hidden="true" />
+          <div className="callout-body">{wordError}</div>
+        </div>
+      )}
+
+      <div role="tablist" aria-label="标书内容分类" className="sub-tabs sub-tabs-standalone">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'draft'}
+          className="sub-tab"
+          onClick={() => setTab('draft')}
+        >
+          <span>技术方案初稿</span>
+          <span className="sub-tab-count">{result.solution.sections.length} 章</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'tables'}
+          className="sub-tab"
+          onClick={() => setTab('tables')}
+        >
+          <span>商务与响应表</span>
+          <span className="sub-tab-count">{totalTableRows} 项</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'preview'}
+          className="sub-tab"
+          onClick={() => setTab('preview')}
+        >
+          <span>报告预览</span>
+          <span className="sub-tab-count">{result.reports.files.length} 份</span>
         </button>
       </div>
 
-      {exportMessage && (
-        <div className="mb-4 rounded border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">{exportMessage}</div>
-      )}
-      {exportError && (
-        <div className="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{exportError}</div>
-      )}
-
-      {/* 技术方案 */}
-      <div className="bg-white rounded-lg border p-4 mb-4">
-        <h3 className="text-sm font-semibold text-gray-700 mb-3">技术方案初稿（{result.solution.sections.length}章节，约{result.solution.total_words}字）</h3>
-        <div className="space-y-3">
-          {result.solution.sections.map((s, i) => (
-            <div key={i} className="border-l-2 border-primary-200 pl-3">
-              <h4 className="text-sm font-medium text-gray-800">{s.title}</h4>
-              <p className="text-xs text-gray-500 mt-1 whitespace-pre-line">{s.content}</p>
-              {s.needs_review && <span className="text-xs text-amber-600 italic">（需人工确认）</span>}
+      {tab === 'draft' && (
+        <div className="writer-layout">
+          {result.solution.sections.length > 1 && (
+            <nav className="writer-outline" aria-labelledby="writer-outline-heading">
+              <h2 id="writer-outline-heading">章节目录</h2>
+              <select
+                className="writer-chapter-select"
+                aria-labelledby="writer-outline-heading"
+                value=""
+                onChange={(event) => {
+                  if (event.target.value !== '') jumpToChapter(Number(event.target.value));
+                }}
+              >
+                <option value="">跳转到章节</option>
+                {result.solution.sections.map((section, i) => (
+                  <option key={i} value={i}>
+                    {section.title}
+                  </option>
+                ))}
+              </select>
+              <ol>
+                {result.solution.sections.map((section, i) => (
+                  <li key={i}>
+                    <button type="button" onClick={() => jumpToChapter(i)}>
+                      {section.title}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          )}
+          <section className="panel-flush writer-paper">
+            <div className="panel-head">
+              <h2>技术方案初稿</h2>
+              <span className="badge badge-neutral">
+                {result.solution.sections.length} 章 · 约 {result.solution.total_words} 字
+              </span>
             </div>
-          ))}
-        </div>
-      </div>
-
-      {/* 商务响应 */}
-      <div className="bg-white rounded-lg border p-4 mb-4">
-        <h3 className="text-sm font-semibold text-gray-700 mb-3">商务响应（{result.business_response.items.length}项）</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead><tr className="border-b bg-gray-50">
-              <th className="text-left py-2 px-3 font-medium text-gray-600">条款</th>
-              <th className="text-left py-2 px-3 font-medium text-gray-600">要求</th>
-              <th className="text-left py-2 px-3 font-medium text-gray-600">响应</th>
-            </tr></thead>
-            <tbody>
-              {result.business_response.items.map((item, i) => (
-                <tr key={i} className="border-b hover:bg-gray-50">
-                  <td className="py-2 px-3 font-medium">{item.clause}</td>
-                  <td className="py-2 px-3 text-gray-500">{item.requirement}</td>
-                  <td className="py-2 px-3 text-gray-600">{item.response}</td>
-                </tr>
+            <div className="writer-chapters">
+              {result.solution.sections.map((s, i) => (
+                <div key={i} className="writer-section">
+                  <h3 id={`draft-chapter-${i}`} tabIndex={-1}>
+                    {s.title}
+                  </h3>
+                  <p className="whitespace-pre-line">{s.content}</p>
+                  {s.needs_review && <span className="badge badge-medium">需人工确认</span>}
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+          </section>
         </div>
-      </div>
+      )}
 
-      {/* 响应表 */}
-      <div className="bg-white rounded-lg border p-4 mb-4">
-        <h3 className="text-sm font-semibold text-gray-700 mb-3">技术响应表</h3>
-        <ResponseTableComp rows={result.response_tables.technical_response} />
-        {result.response_tables.business_response.length > 0 && (
-          <>
-            <h3 className="text-sm font-semibold text-gray-700 mt-4 mb-3">商务响应表</h3>
-            <ResponseTableComp rows={result.response_tables.business_response} />
-          </>
-        )}
-      </div>
+      {tab === 'tables' && (
+        <>
+          <section className="panel-flush report-section">
+            <div className="panel-head">
+              <h2>商务响应</h2>
+              <span className="badge badge-neutral">{result.business_response.items.length} 项</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table role="table" aria-label="商务条款响应" className="report-table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" className="text-left">条款</th>
+                    <th role="columnheader" className="text-left">要求</th>
+                    <th role="columnheader" className="text-left">响应</th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup">
+                  {result.business_response.items.map((item, i) => (
+                    <tr role="row" key={i}>
+                      <td role="cell" className="col-nowrap font-semibold text-[#0F172A]">{item.clause}</td>
+                      <td role="cell" data-label="要求">{item.requirement}</td>
+                      <td role="cell" data-label="响应">{item.response}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-      {/* 报告预览 */}
-      <div className="mb-4">
-        <h3 className="text-sm font-semibold text-gray-700 mb-3">报告预览</h3>
-        <ReportViewer reports={result.reports.files} onExport={handleExport} />
-      </div>
+          <section className="panel-flush report-section">
+            <div className="panel-head">
+              <h2>技术响应表</h2>
+              <Link className="text-xs font-semibold text-[#1E4B8F] hover:underline" to="/responses">
+                分派核验与 Excel 导出
+              </Link>
+            </div>
+            <ResponseTableComp rows={result.response_tables.technical_response} />
+          </section>
 
-      <div className="text-xs text-gray-400 mt-4">
-        标书内容为AI辅助生成初稿，需人工确认和完善。不确定内容已标注"需人工确认"。
-      </div>
+          {result.response_tables.business_response.length > 0 && (
+            <section className="panel-flush report-section">
+              <div className="panel-head">
+                <h2>商务响应表</h2>
+              </div>
+              <ResponseTableComp rows={result.response_tables.business_response} />
+            </section>
+          )}
+        </>
+      )}
+
+      {tab === 'preview' && (
+        <section className="report-section">
+          <ReportViewer reports={result.reports.files} onExport={download} />
+        </section>
+      )}
+
+      <p className="report-note-inline">
+        <Info size={14} aria-hidden="true" />
+        <span>标书内容为AI辅助生成初稿，需人工确认和完善。不确定内容已标注"需人工确认"。</span>
+      </p>
     </div>
   );
 }

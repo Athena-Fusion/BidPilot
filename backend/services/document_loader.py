@@ -1,111 +1,119 @@
-"""DocumentLoader - 文档加载服务"""
-import logging
-from pathlib import Path
-from backend.config import SAMPLE_TENDERS_DIR
+"""读取招标文件并保留可复核的原文位置。"""
 
-logger = logging.getLogger(__name__)
+from pathlib import Path
+
+from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
+
+from backend.config import SAMPLE_TENDERS_DIR
+from backend.services.mock_data_service import MockDataService
+
+
+class DocumentReadError(ValueError):
+    """文件存在，但无法从中取得可分析的正文。"""
+
+
+class SourceBlock(BaseModel):
+    location: str
+    text: str
+    cells: list[str] | None = None
+    heading: bool = False
+    page: int | None = None
+    grid: list[int] | None = None
+    row_in_table: int | None = None
+    method: str | None = None
+    confidence: float | None = None
+    supplement: int | None = None
+    volume: int | None = None
+    volume_name: str | None = None
 
 
 class DocumentLoader:
-    """文档加载器，支持 .txt/.md/.docx/.pdf"""
-
     SUPPORTED_EXTENSIONS = {".txt", ".md", ".docx", ".pdf"}
 
     @staticmethod
+    def sample_path(tender_id: str) -> Path:
+        sample = MockDataService.get_by_id(tender_id)
+        if sample is None:
+            raise FileNotFoundError("未找到示例招标文件")
+        return Path(SAMPLE_TENDERS_DIR) / sample.file_name
+
+    @staticmethod
     async def load_from_sample(tender_id: str) -> str:
-        """从示例文件目录加载招标文件
-
-        匹配规则：sample_001 -> sample_tender_001_*.md
-        """
-        sample_dir = Path(SAMPLE_TENDERS_DIR)
-        if not sample_dir.exists():
-            raise FileNotFoundError(f"示例文件目录不存在: {sample_dir}")
-
-        # 提取编号部分：sample_001 -> 001
-        num_part = tender_id.split("_")[-1] if "_" in tender_id else tender_id
-
-        # 按编号匹配文件：sample_tender_001_*.md
-        for f in sorted(sample_dir.iterdir()):
-            if f.suffix in (".md", ".txt") and f"_{num_part}_" in f.name:
-                return f.read_text(encoding="utf-8")
-
-        # 按ID子串匹配
-        for f in sorted(sample_dir.iterdir()):
-            if f.suffix in (".md", ".txt") and tender_id in f.name:
-                return f.read_text(encoding="utf-8")
-
-        raise FileNotFoundError(f"未找到示例招标文件: {tender_id}")
+        return DocumentLoader.sample_path(tender_id).read_text(encoding="utf-8")
 
     @staticmethod
     async def load_from_upload(file_path: str) -> str:
-        """从上传文件加载"""
+        return DocumentLoader.analysis_text(await DocumentLoader.upload_blocks(file_path))
+
+    @staticmethod
+    async def upload_blocks(file_path: str):
+        from backend.services.worksheet_service import cached_blocks
+
         path = Path(file_path)
+        raw = await run_in_threadpool(path.read_bytes)
+        return await run_in_threadpool(cached_blocks, path, raw)
+
+    @staticmethod
+    def analysis_text(blocks):
+        lines = []
+        for block in blocks:
+            if block.cells:
+                cells = ["".join(cell.splitlines()) for cell in block.cells]
+                lines.append(
+                    "：".join(cells)
+                    if len(cells) == 2
+                    else "| " + " | ".join(cells) + " |"
+                )
+            else:
+                lines.append(block.text)
+        return "\n".join(lines)
+
+    @staticmethod
+    def read_blocks(path: Path, original: bytes | None = None) -> list[SourceBlock]:
+        raw = path.read_bytes() if original is None else original
         ext = path.suffix.lower()
-
-        if ext not in DocumentLoader.SUPPORTED_EXTENSIONS:
-            raise ValueError(f"不支持的文件格式: {ext}，支持格式: {DocumentLoader.SUPPORTED_EXTENSIONS}")
-
-        if ext in (".txt", ".md"):
-            return path.read_text(encoding="utf-8")
-
-        if ext == ".docx":
-            return await DocumentLoader._load_docx(path)
-
-        if ext == ".pdf":
-            return await DocumentLoader._load_pdf(path)
-
-        return ""
-
-    @staticmethod
-    async def _load_docx(path: Path) -> str:
-        """加载 .docx 文件"""
+        blocks = []
         try:
-            from docx import Document
-            doc = Document(str(path))
-            text = "\n".join([p.text for p in doc.paragraphs if p.text.strip()])
-            if not text.strip():
-                return "（docx文件内容为空或无法提取文本）"
-            return text
-        except ImportError:
-            logger.warning("python-docx 未安装，无法解析 .docx 文件")
-            return "（错误：python-docx 未安装，请执行 pip install python-docx）"
-        except Exception as e:
-            logger.error(f"解析 .docx 失败: {e}")
-            return f"（解析 .docx 文件失败: {str(e)}）"
+            if ext in {".txt", ".md"}:
+                encoding = (
+                    "utf-16"
+                    if raw.startswith((b"\xff\xfe", b"\xfe\xff"))
+                    else "utf-8-sig"
+                )
+                for line, text in enumerate(raw.decode(encoding).splitlines(), 1):
+                    if text.strip():
+                        blocks.append(SourceBlock(location=f"第 {line} 行", text=text))
+            elif ext == ".docx":
+                from backend.services.word_reader import read_word
 
-    @staticmethod
-    async def _load_pdf(path: Path) -> str:
-        """加载文本型 .pdf 文件"""
-        try:
-            from pypdf import PdfReader
-            reader = PdfReader(str(path))
-            text = ""
-            for page in reader.pages:
-                page_text = page.extract_text()
-                if page_text:
-                    text += page_text + "\n"
-            if not text.strip():
-                return "（PDF文件为扫描件或无法提取文本，建议使用OCR工具预处理）"
-            return text
-        except ImportError:
-            logger.warning("pypdf 未安装，无法解析 .pdf 文件")
-            return "（错误：pypdf 未安装，请执行 pip install pypdf）"
-        except Exception as e:
-            logger.error(f"解析 .pdf 失败: {e}")
-            return f"（解析 .pdf 文件失败: {str(e)}）"
+                blocks = read_word(raw)
+            elif ext == ".pdf":
+                from backend.services.pdf_reader import read_pdf
+
+                blocks = read_pdf(raw)
+            else:
+                raise DocumentReadError("请使用 TXT、Markdown、DOCX 或 PDF 文件。")
+        except UnicodeDecodeError as exc:
+            raise DocumentReadError(
+                "文本编码无法识别，请另存为 UTF-8 后重新上传。"
+            ) from exc
+        except DocumentReadError:
+            raise
+        except Exception as exc:
+            raise DocumentReadError(
+                "无法读取文件，请确认文件可以正常打开且未加密。"
+            ) from exc
+        if not blocks or any("\x00" in block.text for block in blocks):
+            raise DocumentReadError(
+                "未提取到可分析的正文。扫描件请先进行 OCR 文字识别。"
+            )
+        return blocks
 
     @staticmethod
     def list_samples() -> list[dict]:
-        """列出所有示例招标文件"""
-        sample_dir = Path(SAMPLE_TENDERS_DIR)
-        if not sample_dir.exists():
-            return []
-        results = []
-        for f in sorted(sample_dir.iterdir()):
-            if f.suffix in (".md", ".txt"):
-                results.append({
-                    "file_name": f.name,
-                    "file_path": str(f),
-                    "size": f.stat().st_size,
-                })
-        return results
+        return [
+            {"file_name": p.name, "file_path": str(p), "size": p.stat().st_size}
+            for p in sorted(Path(SAMPLE_TENDERS_DIR).glob("*"))
+            if p.suffix in {".md", ".txt"}
+        ]

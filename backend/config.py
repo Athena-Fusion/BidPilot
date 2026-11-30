@@ -36,17 +36,21 @@ def _csv_setting(name: str, default: str = "") -> list[str]:
 MOCK_MODE = os.getenv("MOCK_MODE", "true").lower() == "true"
 OPENAI_COMPATIBLE_MODE = os.getenv("OPENAI_COMPATIBLE_MODE", "false").lower() == "true"
 CUSTOM_MODEL_MODE = os.getenv("CUSTOM_MODEL_MODE", "false").lower() == "true"
+LLM_JSON_MODE = os.getenv("LLM_JSON_MODE", "false").lower() == "true"
 
 # LLM 配置
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "")
 LLM_MODEL = os.getenv("LLM_MODEL", "deepseek-v4-flash")
 
+MAX_MODEL_INDEX_PARTS = _positive_int("MAX_MODEL_INDEX_PARTS", 32)
+MODEL_CONFIGURED = bool(LLM_BASE_URL and LLM_MODEL and ((OPENAI_COMPATIBLE_MODE and LLM_API_KEY) or CUSTOM_MODEL_MODE))
+
 # 服务配置
 BACKEND_HOST = os.getenv("BACKEND_HOST", "0.0.0.0")
 BACKEND_PORT = int(os.getenv("BACKEND_PORT", "8000"))
 CORS_ORIGINS = _csv_setting("CORS_ORIGINS", "*")
-MAX_UPLOAD_SIZE_BYTES = _positive_int("MAX_UPLOAD_SIZE_BYTES", 10 * 1024 * 1024)
+MAX_UPLOAD_SIZE_BYTES = _positive_int("MAX_UPLOAD_SIZE_BYTES", 50 * 1024 * 1024)
 ANALYSIS_CACHE_MAX_ENTRIES = _positive_int("ANALYSIS_CACHE_MAX_ENTRIES", 100)
 
 # 数据目录
@@ -56,7 +60,7 @@ KNOWLEDGE_BASE_DIR = DATA_DIR / "knowledge_base"
 OUTPUT_DIR = _resolve_path(os.getenv("OUTPUT_DIR"), DATA_DIR / "outputs")
 
 # 确保目录存在
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
 
 # 版本
 VERSION = "0.1.0"

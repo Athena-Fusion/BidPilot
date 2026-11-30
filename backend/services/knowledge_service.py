@@ -33,15 +33,15 @@ class KnowledgeService:
             return refs
 
         # 收集搜索关键词
-        search_keywords = set(KnowledgeService.COMMON_KEYWORDS)
+        search_keywords = {kw for kw in KnowledgeService.COMMON_KEYWORDS if kw in tender_text}
         if project_type and project_type in KnowledgeService.TYPE_KEYWORDS:
             search_keywords.update(KnowledgeService.TYPE_KEYWORDS[project_type])
 
         # 从文本中提取额外关键词
-        for ptype, kws in KnowledgeService.TYPE_KEYWORDS.items():
+        for kws in KnowledgeService.TYPE_KEYWORDS.values():
             for kw in kws:
                 if kw in tender_text:
-                    search_keywords.update(kws)
+                    search_keywords.add(kw)
 
         # 遍历知识库文件
         for f in sorted(kb_dir.iterdir()):

@@ -1,4 +1,5 @@
 """ComplianceAgent - 合规审查Agent"""
+
 from backend.agents.base_agent import BaseAgent, AgentContext, AgentResult
 from backend.models.schemas import ComplianceResult, ComplianceIssue
 
@@ -8,78 +9,20 @@ class ComplianceAgent(BaseAgent):
     description = "合规审查Agent"
 
     async def mock_run(self, context: AgentContext) -> AgentResult:
-        text = context.tender_text
-        risks = context.risks if context.risks else []
         compliance = ComplianceResult()
-
         critical = []
         warnings = []
-        manual_items = []
-        suggestions = []
-
-        # 检查★号参数覆盖
-        star_count = text.count("★")
-        if star_count > 0:
-            critical.append(ComplianceIssue(
-                item=f"存在{star_count}处★号实质性参数，须逐条响应",
-                status="需检查",
-                severity="high",
-                suggestion="技术方案和响应表必须逐条覆盖所有★号参数"
-            ))
-
-        # 检查报价
-        if "超过采购预算" in text or "超过预算" in text:
-            critical.append(ComplianceIssue(
-                item="报价不得超过采购预算",
-                status="需检查",
-                severity="high",
-                suggestion="报价必须严格控制在预算以内"
-            ))
-
-        # 检查保证金
-        if "保证金" in text:
-            critical.append(ComplianceIssue(
-                item="投标保证金须按时交纳",
-                status="需检查",
-                severity="high",
-                suggestion="确认保证金金额和到账时间"
-            ))
-
-        # 检查签章
-        if "签字盖章" in text or "加盖公章" in text:
-            critical.append(ComplianceIssue(
-                item="投标文件须签字盖章",
-                status="需检查",
-                severity="high",
-                suggestion="制作签章检查清单，逐页确认"
-            ))
-
-        # 检查业绩
-        if "业绩" in text:
-            warnings.append(ComplianceIssue(
-                item="类似项目业绩要求",
-                status="需准备",
-                severity="medium",
-                suggestion="整理业绩合同关键页、中标通知书和验收证明"
-            ))
-
-        # 检查国产化
-        if "国产" in text or "信创" in text:
-            warnings.append(ComplianceIssue(
-                item="国产化适配要求",
-                status="需确认",
-                severity="medium",
-                suggestion="确认产品国产化适配情况，准备适配证明"
-            ))
-
-        # 检查等保
-        if "等保" in text:
-            warnings.append(ComplianceIssue(
-                item="等保合规要求",
-                status="需确认",
-                severity="medium",
-                suggestion="确认等保测评方案和费用"
-            ))
+        for risk in context.risks:
+            issue = ComplianceIssue(
+                item=risk["risk"],
+                status="待核验",
+                severity=risk["severity"],
+                suggestion=risk["action"],
+            )
+            if risk["severity"] == "high":
+                critical.append(issue)
+            elif risk["severity"] == "medium":
+                warnings.append(issue)
 
         # 人工确认项
         manual_items = [
@@ -104,12 +47,7 @@ class ComplianceAgent(BaseAgent):
         compliance.manual_review_items = manual_items
         compliance.suggestions = suggestions
 
-        total_checks = len(critical) + len(warnings) + len(manual_items)
-        passed = total_checks - len(critical)
-        if total_checks > 0:
-            compliance.pass_rate = f"{int(passed / total_checks * 100)}%"
-        else:
-            compliance.pass_rate = "需人工复核"
+        compliance.pass_rate = "待人工核验"
 
         if len(critical) > 0:
             compliance.overall_status = "存在高风险，建议补充材料后复核"
@@ -125,19 +63,17 @@ class ComplianceAgent(BaseAgent):
         return AgentResult(
             agent=self.name,
             output=compliance.model_dump(),
-            summary=f"合规审查：{compliance.overall_status}，致命问题{len(critical)}项，警告{len(warnings)}项",
-            references=["compliance_checklist.md", "invalid_bid_risk_rules.md"]
+            summary=f"合规审查：{compliance.overall_status}，高风险待核验项{len(critical)}项，警告{len(warnings)}项",
+            references=["compliance_checklist.md", "invalid_bid_risk_rules.md"],
         )
 
     async def llm_run(self, context: AgentContext, llm_output: str) -> AgentResult:
         try:
             from backend.utils.json_parser import extract_json
+
             data = extract_json(llm_output)
-            
-            compliance = ComplianceResult()
-            compliance.overall_status = data.get("overall_status", "需要人工复核")
-            compliance.pass_rate = data.get("pass_rate", "")
-            
+
+
             def parse_issues(raw_list):
                 issues = []
                 if not isinstance(raw_list, list):
@@ -148,47 +84,49 @@ class ComplianceAgent(BaseAgent):
                     name = item.get("item", item.get("检查项", ""))
                     if not name:
                         continue
-                    status = item.get("status", item.get("状态", "需检查"))
-                    severity = item.get("severity", item.get("严重程度", "medium")).lower()
+                    severity = item.get(
+                        "severity", item.get("严重程度", "medium")
+                    ).lower()
                     if severity not in {"high", "medium", "low"}:
                         severity = "medium"
                     suggestion = item.get("suggestion", item.get("处理建议", ""))
-                    
-                    issues.append(ComplianceIssue(
-                        item=name,
-                        status=status,
-                        severity=severity,
-                        suggestion=suggestion
-                    ))
+
+                    issues.append(
+                        ComplianceIssue(
+                            item=name,
+                            status="待核验",
+                            severity=severity,
+                            suggestion=suggestion,
+                        )
+                    )
                 return issues
-                
-            compliance.critical_issues = parse_issues(data.get("critical_issues", []))
-            compliance.warnings = parse_issues(data.get("warnings", []))
-            compliance.manual_review_items = data.get("manual_review_items", [])
-            compliance.suggestions = data.get("suggestions", [])
-            
-            total_checks = len(compliance.critical_issues) + len(compliance.warnings) + len(compliance.manual_review_items)
-            passed = total_checks - len(compliance.critical_issues)
-            if not compliance.pass_rate and total_checks > 0:
-                compliance.pass_rate = f"{int(passed / total_checks * 100)}%"
-                
+
+            compliance = ComplianceResult(
+                overall_status="待核验投标成稿及证明材料",
+                pass_rate="待人工核验",
+                critical_issues=parse_issues(data.get("critical_issues", [])),
+                warnings=parse_issues(data.get("warnings", [])),
+                manual_review_items=data.get("manual_review_items", []),
+                suggestions=data.get("suggestions", []),
+            )
+
             return AgentResult(
                 agent=self.name,
                 output=compliance.model_dump(),
-                summary=f"合规审查（LLM）：{compliance.overall_status}，致命问题{len(compliance.critical_issues)}项，警告{len(compliance.warnings)}项",
-                references=["LLM合规审查"]
+                summary=f"合规审查（LLM）：{compliance.overall_status}，高风险待核验项{len(compliance.critical_issues)}项，警告{len(compliance.warnings)}项",
+                references=["LLM合规审查"],
             )
         except Exception as e:
-            self.logger.warning(f"LLM 合规审查解析失败: {e}，将退回到规则模式提取")
-            return await self.mock_run(context)
+            self.logger.warning("LLM 合规审查解析失败 (%s)，将退回到规则模式提取", type(e).__name__)
+            return await self.rule_fallback(context)
 
     def _build_prompt(self, context: AgentContext) -> str:
         return f"""请根据招标文件及生成结果进行合规审查：
-{context.tender_text[:2000]}
+{context.model_text}
 
 请以 JSON 格式返回，包含字段：
 - overall_status (合规状态描述)
-- pass_rate (通过率百分比)
+- 当前仅有招标文件，合规状态应列为待核验
 - critical_issues (致命合规问题数组，每个包含 item, status, severity, suggestion)
 - warnings (中低风险警告数组，包含 item, status, severity, suggestion)
 - manual_review_items (人工审核清单，字符串数组)

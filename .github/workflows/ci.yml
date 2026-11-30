@@ -7,6 +7,34 @@ on:
     branches: [main]
 
 jobs:
+  private-install:
+    name: Private installation and container replacement
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: bidpilot-ci
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the single-origin workspace
+        run: docker compose up --build --detach --wait
+      - name: Save a private project
+        run: |
+          curl -fsS http://127.0.0.1:7860/ | grep -q '<div id="root">'
+          docker compose exec -T bidpilot python - --save-state /var/lib/bidpilot/ci-check.json < scripts/check_runtime.py
+      - name: Replace the container and reopen the project
+        run: |
+          docker compose up --force-recreate --detach --wait
+          docker compose exec -T bidpilot python - --reopen /var/lib/bidpilot/ci-check.json < scripts/check_runtime.py
+      - name: Switch to a restored copy and verify it over HTTP
+        run: |
+          docker compose exec -T bidpilot python -m backend.services.project_backup backup /var/lib/bidpilot/ci-backup.zip
+          docker compose cp bidpilot:/var/lib/bidpilot/ci-backup.zip "$RUNNER_TEMP/ci-backup.zip"
+          docker compose exec -T bidpilot python -m backend.services.project_backup restore - /var/lib/bidpilot/restored < "$RUNNER_TEMP/ci-backup.zip"
+          BIDPILOT_OUTPUT_DIR=/var/lib/bidpilot/restored/outputs docker compose up --detach --wait
+          docker compose exec -T bidpilot python - --reopen /var/lib/bidpilot/ci-check.json < scripts/check_runtime.py
+      - name: Remove the disposable CI installation
+        if: always()
+        run: docker compose down --volumes
+
   backend:
     name: Backend
     runs-on: ubuntu-latest
@@ -50,5 +78,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test response worksheet
+        run: npm test
+
       - name: Build
         run: npm run build
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Verify private project in headless WebKit
+        run: |
+          python -m pip install -r ../backend/requirements.txt
+          npx playwright-core install --with-deps webkit
+          npm run test:webkit

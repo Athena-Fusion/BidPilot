@@ -42,6 +42,8 @@ class RequirementItem(BaseModel):
 
 # === 评分规则 ===
 class ScoringItem(BaseModel):
+    location: str = ""
+    unit: str = "分"
     item: str
     score: float = 0
     weight: str = ""
@@ -50,6 +52,8 @@ class ScoringItem(BaseModel):
 
 
 class ScoringResult(BaseModel):
+    score_breakdown: str | None = None
+    warnings: list[str] = Field(default_factory=list)
     total_score: float = 100
     technical_score: float = 0
     business_score: float = 0
@@ -108,6 +112,7 @@ class BusinessResponse(BaseModel):
 class ResponseTableRow(BaseModel):
     id: int = 0
     tender_requirement: str = ""
+    source_location: str = ""
     response: str = ""
     deviation: str = ""
     proof: str = ""
@@ -167,6 +172,8 @@ class KnowledgeRef(BaseModel):
 
 # === 完整分析结果 ===
 class AnalysisResult(BaseModel):
+    source_file_name: str = ""
+    source_note: str = ""
     task_id: str = ""
     tender_id: str = ""
     tender_name: str = ""
@@ -188,6 +195,7 @@ class AnalysisResult(BaseModel):
 # === API 请求模型 ===
 class AnalyzeRequest(BaseModel):
     tender_id: str = ""
+    local_only: bool | None = None
 
 
 class ExportRequest(BaseModel):
@@ -229,6 +237,8 @@ class UploadResult(BaseModel):
 
 # === 健康检查 ===
 class HealthResult(BaseModel):
+    model_configured: bool = False
+    max_upload_bytes: int = 50 * 1024 * 1024
     status: str = "ok"
     mock_mode: bool = True
     version: str = "0.1.0"

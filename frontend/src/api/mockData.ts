@@ -38,7 +38,8 @@ const tenderProfiles: Record<string, Pick<SampleTender, 'name' | 'budget' | 'ind
 );
 
 function profileFor(tenderId: string) {
-  return tenderProfiles[tenderId] ?? tenderProfiles.sample_001;
+  if (!mockSampleTenders.some((sample) => sample.id === tenderId)) throw new Error('请选择有效的示例项目。');
+  return tenderProfiles[tenderId];
 }
 
 export function getMockAnalysisResult(tenderId: string): AnalysisResult {
@@ -69,9 +70,9 @@ export function getMockAnalysisResult(tenderId: string): AnalysisResult {
     ],
     scoring: {
       total_score: 100,
-      technical_score: profile.industry === '数据中台' ? 65 : 60,
-      business_score: 20,
-      price_score: profile.industry === '数据中台' ? 15 : 20,
+      technical_score: profile.industry === '数据中台' ? 65 : profile.industry === '政务服务' ? 55 : 60,
+      business_score: profile.industry === '数据中台' ? 15 : profile.industry === '政务服务' ? 25 : 20,
+      price_score: 20,
       strategy_summary: '技术方案与实质性条款响应是主要得分点，商务材料完整性决定废标风险。',
       items: [
         { item: '总体架构设计', score: 10, weight: '高', description: '架构完整性、可扩展性、可靠性', strategy: '突出分层架构、可观测性和部署落地。' },
@@ -138,7 +139,7 @@ export function getMockAnalysisResult(tenderId: string): AnalysisResult {
     },
     compliance: {
       overall_status: '存在高风险，需补齐材料后复核',
-      pass_rate: '82%',
+      pass_rate: '待人工核验',
       critical_issues: [
         { item: '报价上限', status: '待复核', severity: 'high', suggestion: `最终报价必须小于等于 ${profile.budget}。` },
         { item: '保证金与签章', status: '待复核', severity: 'high', suggestion: '提交前核验保证金凭证、签字盖章和文件格式。' },
@@ -174,13 +175,5 @@ export function getMockAnalysisResult(tenderId: string): AnalysisResult {
       { source: 'knowledge_base', title: '废标风险规则', snippet: '报价、保证金、签章、资质和实质性条款为高优先级复核项。' },
       { source: 'knowledge_base', title: '评分响应规则', snippet: '高权重评分项应形成要求、响应、证明材料、验收指标闭环。' },
     ],
-  };
-}
-
-export function getMockUploadResult(fileName: string) {
-  return {
-    tender_id: 'upload_static_demo',
-    file_name: fileName,
-    status: 'uploaded',
   };
 }

@@ -1,5 +1,6 @@
 """RiskAgent - 废标风险识别Agent"""
 import re
+from backend.services.source_clauses import project_bond_waiver
 from backend.agents.base_agent import BaseAgent, AgentContext, AgentResult
 from backend.models.schemas import RiskItem
 
@@ -12,122 +13,31 @@ class RiskAgent(BaseAgent):
         text = context.tender_text
         risks = []
 
-        # 价格废标风险
-        if "超过采购预算" in text or "超过预算" in text:
-            budget_m = re.search(r'预算[：:]\s*人民币?(\d+)万元', text)
-            budget = budget_m.group(1) + "万元" if budget_m else "需人工确认"
-            risks.append(RiskItem(
-                risk=f"投标报价不得超过采购预算{budget}",
-                risk_type="价格废标风险",
-                severity="high",
-                evidence="招标文件：投标报价超过采购预算的，按无效投标处理",
-                action=f"报价策略必须控制在{budget}以内，并预留价格评分空间"
-            ))
-
-        # 保证金风险
-        bond_m = re.search(r'投标保证金[：:]\s*人民币?(\d+\.?\d*万?元)', text)
-        if bond_m:
-            risks.append(RiskItem(
-                risk=f"须按规定交纳投标保证金{bond_m.group(1)}",
-                risk_type="格式废标风险",
-                severity="high",
-                evidence="招标文件：未按规定交纳投标保证金的，按无效投标处理",
-                action=f"确保在截止时间前交纳保证金{bond_m.group(1)}，并确认到账"
-            ))
-
-        # 签章风险
-        if "签字盖章" in text or "加盖公章" in text:
-            risks.append(RiskItem(
-                risk="投标文件须按规定签字盖章",
-                risk_type="格式废标风险",
-                severity="high",
-                evidence="招标文件：投标文件未按规定签字盖章的，按无效投标处理",
-                action="制作签章检查清单，逐页确认盖章和签字"
-            ))
-
-        # ★号参数风险
-        star_count = text.count("★")
-        if star_count > 0:
-            risks.append(RiskItem(
-                risk=f"存在{star_count}处★号实质性技术参数，必须逐条响应",
-                risk_type="技术废标风险",
-                severity="high",
-                evidence="招标文件：带★号条款为实质性要求，未响应按无效投标处理",
-                action="技术方案和响应表必须逐条覆盖所有★号参数，不得遗漏"
-            ))
-
-        # 联合体风险
-        if "不接受联合体" in text:
-            risks.append(RiskItem(
-                risk="本项目不接受联合体投标",
-                risk_type="资格废标风险",
-                severity="medium",
-                evidence="招标文件：本项目不接受联合体投标",
-                action="确认以独立投标人身份参与投标"
-            ))
-
-        # 业绩要求风险
-        if "业绩" in text and ("至少" in text or "不少于" in text):
-            risks.append(RiskItem(
-                risk="存在类似项目业绩要求",
-                risk_type="商务风险",
-                severity="medium",
-                evidence="招标文件：须提供类似项目业绩证明",
-                action="提前整理业绩合同关键页、中标通知书和验收证明"
-            ))
-
-        # 国产化风险
-        if "国产" in text or "信创" in text:
-            risks.append(RiskItem(
-                risk="存在国产化适配要求",
-                risk_type="技术风险",
-                severity="medium",
-                evidence="招标文件：须适配国产CPU、操作系统、数据库等",
-                action="确认产品国产化适配情况，准备适配证明材料"
-            ))
-
-        # 等保风险
-        if "等保" in text:
-            level_m = re.search(r'等保(二级|三级)', text)
-            level = level_m.group(1) if level_m else "需人工确认"
-            risks.append(RiskItem(
-                risk=f"须满足等保{level}要求",
-                risk_type="合规风险",
-                severity="medium",
-                evidence=f"招标文件：须满足等保{level}要求",
-                action=f"确认系统等保{level}测评方案，预留测评时间和费用"
-            ))
-
-        # 数据安全风险
-        if "数据安全" in text or "加密" in text:
-            risks.append(RiskItem(
-                risk="存在数据安全和加密要求",
-                risk_type="技术风险",
-                severity="medium",
-                evidence="招标文件：敏感数据须加密存储，加密算法须符合国家密码管理要求",
-                action="确认支持国密算法（SM2/SM3/SM4），准备加密方案"
-            ))
-
-        # PDF格式风险
-        if "PDF格式" in text:
-            risks.append(RiskItem(
-                risk="投标文件须为PDF格式",
-                risk_type="格式废标风险",
-                severity="low",
-                evidence="招标文件：投标文件须为PDF格式",
-                action="确保所有投标文件转换为PDF格式并检查可读性"
-            ))
-
-        # 服务周期风险
-        period_m = re.search(r'(\d+)日.*完成建设', text)
-        if period_m:
-            risks.append(RiskItem(
-                risk=f"建设周期要求{period_m.group(1)}日内完成",
-                risk_type="商务风险",
-                severity="low",
-                evidence=f"招标文件：合同签订后{period_m.group(1)}日内完成建设",
-                action="评估项目团队产能，确保可在规定工期内交付"
-            ))
+        # 引用触发该项检查的原文，保留金额、例外及否定条件。
+        rules = [
+            (r"超过(?:采购|项目)?预算", "报价上限", "价格废标风险", "high", "按原文核对报价上限及计价范围"),
+            (r"保证金", "投标保证金条款", "商务风险", "high", "核对是否收取、金额和缴纳方式"),
+            (r"签字盖章|加盖.{0,8}公章", "签章要求", "格式风险", "high", "逐项核对所需签章"),
+            (r"★", "星号条款", "技术风险", "high", "逐条核对文件对星号的定义及响应材料"),
+            (r"不接受联合体", "联合体限制", "资格废标风险", "medium", "核对投标主体是否符合条件"),
+            (r"(?:至少|不少于).*业绩|业绩.*(?:至少|不少于)", "业绩证明", "资格废标风险", "medium", "核对业绩门槛及证明文件"),
+            (r"国产化|信创|国产.{0,12}(?:适配|兼容)|(?:适配|兼容).{0,12}国产", "国产化适配", "技术风险", "medium", "核对具体适配范围和证明材料"),
+            (r"等保", "等级保护条款", "合规风险", "medium", "核对文件所列等级和测评要求"),
+            (r"数据安全|数据.{0,6}加密|加密(?:存储|传输)", "数据安全条款", "技术风险", "medium", "核对原文中的安全要求"),
+            (r"PDF格式", "文件格式", "格式风险", "low", "核对提交格式和可读性"),
+            (r"(?:建设周期|服务期限)[：:]", "交付期限", "商务风险", "low", "核对起算时间、里程碑及验收条件"),
+        ]
+        lines = text.splitlines()
+        waiver = project_bond_waiver(context)
+        for pattern, label, kind, severity, action in rules:
+            if label == "投标保证金条款" and waiver:
+                risks.append(self._waiver_note(waiver))
+                continue
+            match = next((line.strip() for line in lines if re.search(pattern, line)), None)
+            if match:
+                if label == "投标保证金条款" and re.search(r"免收|免缴|不收取|无需|不要求", match):
+                    severity = "low"
+                risks.append(RiskItem(risk=label, risk_type=kind, severity=severity, evidence=match, action=action))
 
         high_count = sum(1 for r in risks if r.severity == "high")
         medium_count = sum(1 for r in risks if r.severity == "medium")
@@ -136,8 +46,14 @@ class RiskAgent(BaseAgent):
             agent=self.name,
             output=[r.model_dump() for r in risks],
             summary=f"识别{len(risks)}项风险，其中高风险{high_count}项、中风险{medium_count}项",
-            references=["invalid_bid_risk_rules.md", "招标文件第六章"]
+            references=["invalid_bid_risk_rules.md", "招标文件原文"]
         )
+
+    @staticmethod
+    def _waiver_note(waiver):
+        quote, where = waiver
+        return RiskItem(risk="投标保证金免收", risk_type="商务条款", severity="low",
+                        evidence=quote, action=f"核对项目专条{('（' + where + '）') if where else ''}及最新补遗。")
 
     async def llm_run(self, context: AgentContext, llm_output: str) -> AgentResult:
         try:
@@ -164,6 +80,8 @@ class RiskAgent(BaseAgent):
                 if severity not in {"high", "medium", "low"}:
                     severity = "medium"
                 evidence = item.get("evidence", item.get("依据", "需人工确认"))
+                if context.source_blocks and not context.contains_quote(evidence):
+                    continue
                 action = item.get("action", item.get("建议措施", "需人工确认"))
                 
                 risks.append(RiskItem(
@@ -174,6 +92,10 @@ class RiskAgent(BaseAgent):
                     action=action
                 ))
                 
+            waiver = project_bond_waiver(context)
+            if waiver and risks:
+                risks = [r for r in risks if "投标保证金" not in r.risk + r.evidence]
+                risks.append(self._waiver_note(waiver))
             if not risks:
                 raise ValueError("未提取到任何有效的风险项")
                 
@@ -184,19 +106,19 @@ class RiskAgent(BaseAgent):
                 agent=self.name,
                 output=[r.model_dump() for r in risks],
                 summary=f"识别{len(risks)}项风险（LLM），其中高风险{high_count}项、中风险{medium_count}项",
-                references=["招标文件第六章"]
+                references=["招标文件原文"]
             )
         except Exception as e:
-            self.logger.warning(f"LLM 风险识别解析失败: {e}，将退回到规则模式提取")
-            return await self.mock_run(context)
+            self.logger.warning("LLM 风险识别解析失败 (%s)，将退回到规则模式提取", type(e).__name__)
+            return await self.rule_fallback(context)
 
     def _build_prompt(self, context: AgentContext) -> str:
         return f"""请从以下招标文件中识别所有废标风险和商务风险，标注风险类型、严重程度、证据和处理建议。
 
-请以 JSON 数组格式返回，每个对象包含字段：risk, risk_type, severity, evidence, action。
+请返回 JSON 对象，risks 数组中每项包含 risk、risk_type、severity、evidence（逐字摘录原文）、action。
 
 招标文件内容：
-{context.tender_text[:3000]}"""
+{context.model_text}"""
 
     def _build_system_prompt(self) -> str:
         return "你是投标风险识别专家。请识别废标风险、商务风险和技术风险，不确定内容标注'需人工确认'。不生成围标、串标、控标建议。"

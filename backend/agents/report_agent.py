@@ -5,6 +5,7 @@ from backend.models.schemas import Reports, ReportFile
 
 
 class ReportAgent(BaseAgent):
+    uses_model = False
     name = "ReportAgent"
     description = "投标分析报告生成Agent"
 
@@ -44,11 +45,10 @@ class ReportAgent(BaseAgent):
         return "\n---\n**免责声明**：本报告由 BidPilot 自动生成，仅用于投标准备辅助。招标文件解释、投标文件最终内容、报价和合规判断均需由投标负责人、法务或专业人员人工复核确认。\n"
 
     def _analysis_report(self, name: str, prev: dict, now: str) -> str:
-        from backend.config import MOCK_MODE
         bi = prev.get("basic_info", {})
         reqs = prev.get("requirements", [])
         scoring = prev.get("scoring", {})
-        mode_label = "Mock 演示模式" if MOCK_MODE else "AI 智能模式 (LLM)"
+        mode_label = {"mock": "规则分析", "mixed": "模型与规则混合分析", "llm": "模型分析"}.get(prev.get("mode"), "需核对生成记录")
         lines = [
             f"# 招标分析报告 - {name}", f"\n生成时间：{now}  \n生成模式：{mode_label}\n",
             "## 基本信息",
@@ -56,20 +56,26 @@ class ReportAgent(BaseAgent):
             f"- 采购人：{bi.get('buyer', '需人工确认')}",
             f"- 预算：{bi.get('budget', '需人工确认')}",
             f"- 截止时间：{bi.get('deadline', '需人工确认')}",
-            f"- 服务周期：{bi.get('service_period', '需人工确认')}",
-            f"- 保证金：{bi.get('bid_bond', '需人工确认')}",
+            f"- 服务周期：{bi.get('service_period') or '需人工确认'}",
+            f"- 保证金：{bi.get('bid_bond') or '需人工确认'}",
             "\n## 资格要求",
         ]
-        for r in reqs[:10]:
+        if prev.get("source_note"):
+            lines.insert(2, prev["source_note"])
+        for r in reqs:
             rl = r.get("risk_level", "low")
             tag = {"high": "🔴高风险", "medium": "🟡中风险", "low": "🟢低风险"}.get(rl, "🟢低风险")
             lines.append(f"- {tag} [{r.get('type', '')}] {r.get('requirement', '')}")
         lines.append("\n## 评分规则")
-        lines.append(f"- 技术分：{scoring.get('technical_score', 0)}")
-        lines.append(f"- 商务分：{scoring.get('business_score', 0)}")
-        lines.append(f"- 价格分：{scoring.get('price_score', 0)}")
-        for item in scoring.get("high_value_items", [])[:5]:
-            lines.append(f"- ⭐ {item.get('item', '')}（{item.get('score', 0)}分）")
+        breakdown = scoring.get("score_breakdown")
+        if breakdown is None:
+            breakdown = " + ".join(f"{label}{scoring[key]:g}分" for label, key in
+                                   [("技术", "technical_score"), ("商务", "business_score"), ("价格", "price_score")] if scoring.get(key))
+        lines.append(f"- {breakdown or '分项分值待核对'}")
+        for warning in scoring.get("warnings", []):
+            lines.append(f"- 待核对：{warning}")
+        for item in scoring.get("high_value_items", []):
+            lines.append(f"- ⭐ {item.get('item', '')}（{item.get('score', 0):g}{item.get('unit', '分')}）")
         lines.append(self._disclaimer())
         return "\n".join(lines)
 
@@ -90,6 +96,10 @@ class ReportAgent(BaseAgent):
         lines.append(f"\n## 低风险（{len(low)}项）")
         for r in low:
             lines.append(f"- {r.get('risk', '')}")
+            if r.get("evidence"):
+                lines.append(f"  - 证据：{r['evidence']}")
+            if r.get("action"):
+                lines.append(f"  - 处理：{r['action']}")
         lines.append(self._disclaimer())
         return "\n".join(lines)
 
@@ -140,11 +150,17 @@ class ReportAgent(BaseAgent):
     def _technical_response_report(self, name: str, prev: dict, now: str) -> str:
         tables = prev.get("response_tables", {})
         rows = tables.get("technical_response", [])
+        risk_labels = {"high": "高", "medium": "中", "low": "低"}
         lines = [f"# 技术响应表 - {name}", f"\n生成时间：{now}\n", "| 序号 | 招标要求 | 响应内容 | 响应类型 | 证明材料 | 风险等级 |", "| --- | --- | --- | --- | --- | --- |"]
         for row in rows:
-            lines.append(f"| {row.get('id', '')} | {self._cell(row.get('tender_requirement', ''))} | {self._cell(row.get('response', ''))} | {self._cell(row.get('deviation', ''))} | {self._cell(row.get('proof', ''))} | {row.get('risk_level', '')} |")
+            lines.append(f"| {row.get('id', '')} | {self._requirement_cell(row)} | {self._cell(row.get('response', ''))} | {self._cell(row.get('deviation', ''))} | {self._cell(row.get('proof', ''))} | {risk_labels.get(row.get('risk_level'), '待核验')} |")
         lines.append(self._disclaimer())
         return "\n".join(lines)
+
+    def _requirement_cell(self, row):
+        text = self._cell(row.get("tender_requirement", ""))
+        location = self._cell(row.get("source_location", ""))
+        return f"{text}<br>原文：{location}" if location else text
 
     def _deviation_report(self, name: str, prev: dict, now: str) -> str:
         tables = prev.get("response_tables", {})
@@ -153,15 +169,15 @@ class ReportAgent(BaseAgent):
         lines = [f"# 偏离表 - {name}", f"\n生成时间：{now}\n", "## 技术偏离表", "| 序号 | 招标要求 | 响应内容 | 偏离类型 | 证明材料 |", "| --- | --- | --- | --- | --- |"]
         if technical:
             for row in technical:
-                lines.append(f"| {row.get('id', '')} | {self._cell(row.get('tender_requirement', ''))} | {self._cell(row.get('response', ''))} | {self._cell(row.get('deviation', ''))} | {self._cell(row.get('proof', ''))} |")
+                lines.append(f"| {row.get('id', '')} | {self._requirement_cell(row)} | {self._cell(row.get('response', ''))} | {self._cell(row.get('deviation', ''))} | {self._cell(row.get('proof', ''))} |")
         else:
-            lines.append("| - | 未识别到技术偏离项 | 默认完全响应，需人工复核 | 无偏离 | - |")
+            lines.append("| - | 未识别到技术偏离项 | 待核对招标条款与投标材料 | 需人工确认 | - |")
         lines.extend(["\n## 商务偏离表", "| 序号 | 招标要求 | 响应内容 | 偏离类型 | 证明材料 |", "| --- | --- | --- | --- | --- |"])
         if business:
             for row in business:
                 lines.append(f"| {row.get('id', '')} | {self._cell(row.get('tender_requirement', ''))} | {self._cell(row.get('response', ''))} | {self._cell(row.get('deviation', ''))} | {self._cell(row.get('proof', ''))} |")
         else:
-            lines.append("| - | 未识别到商务偏离项 | 默认完全响应，需人工复核 | 无偏离 | - |")
+            lines.append("| - | 未识别到商务偏离项 | 待核对招标条款与投标材料 | 需人工确认 | - |")
         lines.append("\n说明：系统不会自动生成负偏离；无法确定内容应标注为需人工确认。")
         lines.append(self._disclaimer())
         return "\n".join(lines)
@@ -172,7 +188,7 @@ class ReportAgent(BaseAgent):
             f"# 合规审查报告 - {name}", f"\n生成时间：{now}\n",
             f"## 总体状态：{comp.get('overall_status', '需人工复核')}",
             f"## 通过率：{comp.get('pass_rate', '需人工复核')}",
-            "\n## 致命问题",
+            "\n## 高风险待核验项",
         ]
         for c in comp.get("critical_issues", []):
             lines.append(f"- 🔴 {c.get('item', '')}：{c.get('suggestion', '')}")

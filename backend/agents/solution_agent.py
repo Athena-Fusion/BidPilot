@@ -1,4 +1,5 @@
 """SolutionAgent - 技术方案生成Agent"""
+import re
 from backend.agents.base_agent import BaseAgent, AgentContext, AgentResult
 from backend.models.schemas import SolutionResult, SolutionSection
 
@@ -6,17 +7,24 @@ from backend.models.schemas import SolutionResult, SolutionSection
 class SolutionAgent(BaseAgent):
     name = "SolutionAgent"
     description = "技术方案初稿生成Agent"
+    output_format = "markdown"
 
     async def mock_run(self, context: AgentContext) -> AgentResult:
-        text = context.tender_text
         solution = SolutionResult()
 
-        if "智慧园区" in text:
+        if context.tender_id == "sample_001":
             solution.sections = self._smart_park_solution()
-        elif "数据中台" in text or "数据治理" in text:
+        elif context.tender_id == "sample_002":
             solution.sections = self._data_platform_solution()
-        else:
+        elif context.tender_id == "sample_003":
             solution.sections = self._gov_service_solution()
+        else:
+            info = context.basic_info
+            solution.sections = [
+                SolutionSection(title="项目范围", content=info.get("procurement_scope") or "请补充采购范围及交付物。", needs_review=True),
+                SolutionSection(title="技术响应", content="逐项填写实现方式、验证指标和证明材料。", needs_review=True),
+                SolutionSection(title="实施计划", content=info.get("service_period") or "请确认服务周期并填写里程碑。", needs_review=True),
+            ]
 
         solution.toc = [s.title for s in solution.sections]
         solution.total_words = sum(len(s.content) for s in solution.sections)
@@ -169,53 +177,22 @@ class SolutionAgent(BaseAgent):
 
     async def llm_run(self, context: AgentContext, llm_output: str) -> AgentResult:
         try:
-            import re
-            # 使用二级标题分割大模型输出的 markdown
-            parts = re.split(r'^##\s+(.+)$', llm_output, flags=re.MULTILINE)
-            
+            source = re.sub(r"[\W_]", "", context.model_text)
+            parts = re.split(r"^##\s+(.+)$", llm_output.strip(), flags=re.MULTILINE)
+            if len(parts) == 1:
+                parts = re.split(r"^#\s+(.+)$", llm_output.strip(), flags=re.MULTILINE)
+            if len(parts) == 1:
+                raise ValueError("未找到有效方案章节")
             sections = []
-            # 第一部分是 ## 之前的文字（如前言或导言）
-            intro = parts[0].strip()
-            if intro:
-                sections.append(SolutionSection(
-                    title="项目背景与前言",
-                    content=intro,
-                    needs_review=False
-                ))
-                
-            # 奇数索引为标题，偶数索引为内容
-            for i in range(1, len(parts), 2):
-                title = parts[i].strip()
-                content = parts[i+1].strip() if i+1 < len(parts) else ""
-                needs_review = "需人工确认" in content or "人工确认" in content
-                
-                sections.append(SolutionSection(
-                    title=title,
-                    content=content,
-                    needs_review=needs_review
-                ))
-                
+            for title, body in zip(parts[1::2], parts[2::2]):
+                # A page label or subheading alone is not an implementation proposal.
+                if title.strip() and self._has_proposal(body, source):
+                    sections.append(SolutionSection(title=title.strip(), content=body.strip(), needs_review=True))
             if not sections:
-                # 尝试用一级标题分割
-                parts = re.split(r'^#\s+(.+)$', llm_output, flags=re.MULTILINE)
-                for i in range(1, len(parts), 2):
-                    title = parts[i].strip()
-                    content = parts[i+1].strip() if i+1 < len(parts) else ""
-                    needs_review = "需人工确认" in content or "人工确认" in content
-                    sections.append(SolutionSection(
-                        title=title,
-                        content=content,
-                        needs_review=needs_review
-                    ))
-                    
-            if not sections:
-                # 如果没有找到任何标题，把所有内容当作一个章节
-                sections.append(SolutionSection(
-                    title="技术方案内容",
-                    content=llm_output,
-                    needs_review="需人工确认" in llm_output
-                ))
-                
+                raise ValueError("未找到有正文的方案章节")
+            if self._has_proposal(parts[0], source):
+                sections.insert(0, SolutionSection(title="项目背景与前言", content=parts[0].strip(), needs_review=True))
+
             solution = SolutionResult()
             solution.sections = sections
             solution.toc = [s.title for s in sections]
@@ -228,14 +205,29 @@ class SolutionAgent(BaseAgent):
                 references=["LLM生成技术方案"]
             )
         except Exception as e:
-            self.logger.warning(f"LLM 技术方案解析失败: {e}，将退回到规则模式提取")
-            return await self.mock_run(context)
+            self.logger.warning("LLM 技术方案解析失败 (%s)，将退回到规则模式提取", type(e).__name__)
+            return await self.rule_fallback(context)
+
+    @staticmethod
+    def _has_proposal(body, source):
+        # Some models reformat the tender's numbered terms into Markdown. Compare
+        # short runs so that line wraps and punctuation cannot disguise a copy.
+        words = "".join(
+            re.sub(r"[\W_]", "", re.sub(r"^\s*\d+[.)、]\s*", "", line))
+            for line in body.splitlines()
+            if not line.lstrip().startswith("#")
+            and not re.fullmatch(r"\s*(?:第\s*\d+\s*页|[-—\s]*\d+[-—\s]*)\s*", line)
+        )
+        if not words or words in source:
+            return False
+        spans = [words[i:i + 10] for i in range(0, len(words) - 9, 5)]
+        return not spans or sum(span in source for span in spans) < 0.9 * len(spans)
 
     def _build_prompt(self, context: AgentContext) -> str:
         return f"""请基于以下招标文件生成技术方案初稿，包含必要的系统架构设计、功能设计、实施计划等章节：
 
 招标文件内容：
-{context.tender_text[:3000]}
+{context.model_text}
 
 请使用标准 Markdown 格式编写，每个章节请用 '## ' 作为二级标题开头，以便解析。"""
 

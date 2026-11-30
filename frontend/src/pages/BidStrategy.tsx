@@ -1,83 +1,125 @@
-import React, { useEffect, useState } from 'react';
-import type { StrategyResult } from '../types';
-import { Target, TrendingUp, AlertTriangle, CheckCircle } from 'lucide-react';
-import { getStoredAnalysisResult } from '../utils/storage';
+import { useState } from 'react';
+import { Banknote, Info, Target, TrendingUp } from 'lucide-react';
+import { checkedMaterials, getStoredAnalysisResult, storeCheckedMaterials } from '../utils/storage';
 import EmptyState from '../components/EmptyState';
+import ReportHeading from '../components/ReportHeading';
 
 export default function BidStrategy() {
-  const [strategy, setStrategy] = useState<StrategyResult | null>(null);
+  const analysis = getStoredAnalysisResult();
+  const strategy = analysis?.strategy;
+  const [checked, setChecked] = useState(() => checkedMaterials(analysis?.task_id || ''));
+  const [saved, setSaved] = useState(true);
 
-  useEffect(() => {
-    const data = getStoredAnalysisResult();
-    if (data?.strategy) setStrategy(data.strategy);
-  }, []);
-
-  if (!strategy) {
-    return (
-      <div className="max-w-6xl mx-auto">
-        <h2 className="text-xl font-bold text-gray-900 mb-4">投标策略</h2>
-        <EmptyState title="暂无投标策略" description="完成招标分析后，将在这里展示投标建议、胜算评估和材料清单。" />
-      </div>
-    );
-  }
-
-  const recColor = strategy.recommendation.includes('不建议') ? 'red' : strategy.recommendation.includes('谨慎') ? 'amber' : 'green';
-  const recBg: Record<string, string> = { red: 'bg-red-50 border-red-200 text-red-700', amber: 'bg-amber-50 border-amber-200 text-amber-700', green: 'bg-green-50 border-green-200 text-green-700' };
+  const totalMaterials = strategy?.material_checklist.length ?? 0;
+  const materialPercent = totalMaterials > 0 ? Math.round((checked.length / totalMaterials) * 100) : 0;
+  const reject = strategy?.recommendation.includes('不建议');
 
   return (
-    <div className="max-w-6xl mx-auto">
-      <h2 className="text-xl font-bold text-gray-900 mb-4 flex items-center gap-2"><Target size={20} /> 投标策略</h2>
+    <div className="report-page">
+      <ReportHeading title="投标策略" project={analysis} />
+      {analysis && strategy ? (
+        <>
+          <div className="strategy-layout">
+            <article className="strategy-main report-reading">
+              <section className={`callout ${reject ? 'is-danger' : 'is-brand'}`}>
+                <Target className="callout-icon" size={17} aria-hidden="true" />
+                <div className="callout-body">
+                  <h2 className="text-xs font-semibold uppercase tracking-wide opacity-80 mb-1">投标建议</h2>
+                  <p className="font-semibold text-[15px] text-[#0A2540]">{strategy.recommendation}</p>
+                  <p className="mt-1 text-sm">{strategy.management_summary}</p>
+                </div>
+              </section>
 
-      <div className={`rounded-lg border p-4 mb-4 ${recBg[recColor] || recBg.green}`}>
-        <div className="flex items-center gap-2 font-semibold">
-          {recColor === 'red' ? <AlertTriangle size={18} /> : <CheckCircle size={18} />}
-          投标建议：{strategy.recommendation}
-        </div>
-      </div>
+              <div className="panel strategy-pair-panel">
+                <section className="strategy-pair-cell">
+                  <h2 className="strategy-card-title">
+                    <TrendingUp size={15} aria-hidden="true" />
+                    <span>胜算评估</span>
+                  </h2>
+                  <p>{strategy.win_assessment}</p>
+                </section>
+                <section className="strategy-pair-cell">
+                  <h2 className="strategy-card-title">
+                    <Banknote size={15} aria-hidden="true" />
+                    <span>报价建议</span>
+                  </h2>
+                  <p>{strategy.price_suggestion}</p>
+                </section>
+              </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-        <div className="bg-white rounded-lg border p-4">
-          <h3 className="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-1"><TrendingUp size={14} /> 胜算评估</h3>
-          <p className="text-sm text-gray-600">{strategy.win_assessment}</p>
-        </div>
-        <div className="bg-white rounded-lg border p-4">
-          <h3 className="text-sm font-semibold text-gray-700 mb-2">报价建议</h3>
-          <p className="text-sm text-gray-600">{strategy.price_suggestion}</p>
-        </div>
-      </div>
+              <section className="panel-flush">
+                <div className="panel-head">
+                  <h2>得分策略</h2>
+                  <span className="badge badge-brand">{strategy.score_strategy.length} 项</span>
+                </div>
+                <div className="panel-body">
+                  <ol className="strategy-steps">
+                    {strategy.score_strategy.map((item, i) => (
+                      <li key={i}>
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              </section>
+            </article>
 
-      <div className="bg-white rounded-lg border p-4 mb-4">
-        <h3 className="text-sm font-semibold text-gray-700 mb-3">核心得分策略</h3>
-        <div className="space-y-2">
-          {strategy.score_strategy.map((s, i) => (
-            <div key={i} className="flex items-start gap-2 text-sm">
-              <span className="text-primary-600 font-bold flex-shrink-0">{i + 1}.</span>
-              <span className="text-gray-600">{s}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="bg-white rounded-lg border p-4 mb-4">
-        <h3 className="text-sm font-semibold text-gray-700 mb-3">材料准备清单</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-          {strategy.material_checklist.map((m, i) => (
-            <div key={i} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" className="rounded" />
-              <span className="text-gray-600">{m}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="bg-white rounded-lg border p-4">
-        <h3 className="text-sm font-semibold text-gray-700 mb-2">管理层摘要</h3>
-        <p className="text-sm text-gray-600">{strategy.management_summary}</p>
-      </div>
-
-      <div className="mt-4 text-xs text-gray-400">
-        策略建议仅作为投标辅助参考，最终决策需由投标负责人确认。不涉及围标、串标、控标建议。
-      </div>
+            <section className="panel-flush strategy-materials" aria-labelledby="strategy-material-heading">
+              <div className="panel-head">
+                <h2 id="strategy-material-heading">材料准备清单</h2>
+                <span className="badge badge-neutral" role="status">
+                  已准备 {checked.length} / {totalMaterials} 项
+                </span>
+              </div>
+              <div className="panel-body pt-3">
+                <div className="progress" aria-hidden="true">
+                  <span style={{ width: `${materialPercent}%` }} />
+                </div>
+                {!saved && (
+                  <p className="report-note mt-2" role="alert">
+                    当前浏览器无法保存勾选状态。
+                  </p>
+                )}
+                <ul>
+                  {strategy.material_checklist.map((item, i) => (
+                    <li key={i}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={checked.includes(i)}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...checked, i]
+                              : checked.filter((existing) => existing !== i);
+                            setChecked(next);
+                            setSaved(storeCheckedMaterials(analysis.task_id, next));
+                          }}
+                        />
+                        <span>{item}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </section>
+          </div>
+          <p className="report-note-inline">
+            <Info size={14} aria-hidden="true" />
+            <span>策略建议仅供参考，最终决策由投标负责人确认。</span>
+          </p>
+        </>
+      ) : (
+        <EmptyState
+          variant="strategy"
+          title="暂无投标策略"
+          description="先完成招标分析，即可查看投标建议和材料清单。"
+          highlights={[
+            { title: '参与决策与胜算', desc: '评估技术权重与竞争空间' },
+            { title: '限价与报价思路', desc: '结合预算限价梳理报价' },
+            { title: '材料准备核对单', desc: '生成资质与证明核对清单' },
+          ]}
+        />
+      )}
     </div>
   );
 }

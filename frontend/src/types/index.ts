@@ -21,6 +21,8 @@ export interface RequirementItem {
 }
 
 export interface ScoringItem {
+  location?: string;
+  unit?:string;
   item: string;
   score: number;
   weight: string;
@@ -29,6 +31,8 @@ export interface ScoringItem {
 }
 
 export interface ScoringResult {
+  warnings?: string[];
+  score_breakdown?: string | null;
   total_score: number;
   technical_score: number;
   business_score: number;
@@ -82,6 +86,7 @@ export interface BusinessResponse {
 export interface ResponseTableRow {
   id: number;
   tender_requirement: string;
+  source_location?: string;
   response: string;
   deviation: string;
   proof: string;
@@ -136,6 +141,8 @@ export interface KnowledgeRef {
 }
 
 export interface AnalysisResult {
+  source_file_name?: string;
+  source_note?: string;
   task_id: string;
   tender_id: string;
   tender_name: string;
@@ -164,6 +171,8 @@ export interface SampleTender {
 }
 
 export interface HealthResult {
+  model_configured?: boolean;
+  max_upload_bytes?: number;
   status: string;
   mock_mode: boolean;
   version: string;
