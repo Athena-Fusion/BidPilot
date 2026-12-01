@@ -144,11 +144,11 @@ export const api = {
       body: JSON.stringify({ task_id: taskId, report_type: reportType }),
     }),
 
-  exportDocx: async (taskId: string) => {
+  exportDocx: async (taskId: string, tenderId: string = '') => {
     const response = await fetchWorkspace(`${API_BASE}/export/docx`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...headers() },
-      body: JSON.stringify({ task_id: taskId, report_type: 'all' }),
+      body: JSON.stringify({ task_id: taskId, tender_id: tenderId, report_type: 'all' }),
       cache: 'no-store',
     });
     if (!response.ok) {

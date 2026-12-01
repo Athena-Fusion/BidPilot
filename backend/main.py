@@ -434,6 +434,8 @@ async def export_markdown(req: ExportRequest, actor=Depends(workspace.identity))
 async def export_docx(req: ExportRequest, actor=Depends(workspace.identity)):
     """Download an editable Word draft of the saved analysis reports."""
     result = _saved_analysis(req.task_id, actor)
+    if not result and req.tender_id:
+        result = await _get_analysis(req.task_id, req.tender_id, actor)
     if not result:
         raise HTTPException(
             status_code=404, detail="未找到分析结果，请重新打开已保存的分析。"

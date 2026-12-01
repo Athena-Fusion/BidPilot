@@ -9,6 +9,7 @@ import ScoreTable from '../components/ScoreTable';
 import FileUploader from '../components/FileUploader';
 import { AlertCircle, AlertTriangle, BarChart3, BookOpen, FileText, FileUp, Loader2, ShieldAlert, Upload, UserCheck } from 'lucide-react';
 import { getStoredAnalysisResult, setStoredAnalysisResult } from '../utils/storage';
+import { stripIndex } from '../utils/text';
 
 type ResultTab = 'scoring' | 'requirements' | 'risks' | 'trace';
 
@@ -118,21 +119,21 @@ export default function TenderAnalysis({ maxUploadBytes, modelAvailable }: { max
     };
   }, [loading, activityAttempt]);
 
-  const handleAnalyze = async () => {
-    if (!selectedId || busy) return;
+  const runAnalyze = async (targetId: string) => {
+    if (!targetId || busy) return;
     const request = new AbortController();
     controller.current = request;
     setLoading(true);
     setError('');
     try {
-      const localOnly = selectedId.startsWith('upload_') && !(modelAvailable && modelTender === selectedId);
-      const analysis = await api.analyzeTender(selectedId, request.signal, localOnly);
+      const localOnly = targetId.startsWith('upload_') && !(modelAvailable && modelTender === targetId);
+      const analysis = await api.analyzeTender(targetId, request.signal, localOnly);
       if (request.signal.aborted) return;
-      if (uploadName && selectedId.startsWith('upload_')) analysis.source_file_name = uploadName;
+      if (uploadName && targetId.startsWith('upload_')) analysis.source_file_name = uploadName;
       focusResult.current = true;
       setResult(analysis);
       setActiveTab('scoring');
-      navigate('/analysis', { replace: true, state: { tenderId: selectedId } });
+      navigate('/analysis', { replace: true, state: { tenderId: targetId } });
       if (!setStoredAnalysisResult(analysis)) setError('本次结果仅保存在当前标签页内，刷新前请下载报告。');
     } catch (e) {
       if (!request.signal.aborted) setError(e instanceof Error ? e.message : '分析失败，请重试。');
@@ -140,6 +141,29 @@ export default function TenderAnalysis({ maxUploadBytes, modelAvailable }: { max
       if (!request.signal.aborted) setLoading(false);
     }
   };
+
+  const handleAnalyze = () => void runAnalyze(selectedId);
+
+  const autoRanKey = useRef('');
+  useEffect(() => {
+    const state = location.state as { tenderId?: string; autoRun?: boolean; fresh?: boolean } | null;
+    if (state?.fresh) {
+      setSelectedId('');
+      setUploadName('');
+      return;
+    }
+    if (state?.tenderId) {
+      setSelectedId(state.tenderId);
+      if (!state.tenderId.startsWith('upload_')) setUploadName('');
+    }
+    if (state?.autoRun && state.tenderId && result?.tender_id !== state.tenderId && !busy) {
+      const key = `${location.key}:${state.tenderId}`;
+      if (autoRanKey.current !== key) {
+        autoRanKey.current = key;
+        void runAnalyze(state.tenderId);
+      }
+    }
+  }, [location.key, location.state]);
 
   const handleFileUpload = async (file: File) => {
     if (busy) return;
@@ -215,8 +239,13 @@ export default function TenderAnalysis({ maxUploadBytes, modelAvailable }: { max
     <p className="report-note text-xs">上传自己的文件需要连接后端服务。</p>
   ) : !session() ? (
     <Link className={`analysis-upload analysis-login${current ? ' analysis-upload-compact' : ''}`} to="/workspace" state={{ from: '/analysis' }}>
-      <Upload size={15} aria-hidden="true" />
-      <strong>登录后上传招标文件</strong>
+      <span className="analysis-upload-icon" aria-hidden="true">
+        <Upload size={current ? 14 : 17} />
+      </span>
+      <span>
+        <strong>登录后上传招标文件</strong>
+        {!current && <small>支持 TXT、MD、DOCX、PDF，最大 {Math.floor((maxUploadBytes ?? 52428800) / 1048576)} MB</small>}
+      </span>
     </Link>
   ) : (
     <FileUploader
@@ -430,6 +459,7 @@ export default function TenderAnalysis({ maxUploadBytes, modelAvailable }: { max
                           setSelectedId(s.id);
                           setUploadName('');
                           setError('');
+                          void runAnalyze(s.id);
                         }}
                       >
                         <span>{s.name}</span>
@@ -574,7 +604,7 @@ export default function TenderAnalysis({ maxUploadBytes, modelAvailable }: { max
                           {r.risk_level === 'high' ? '高' : r.risk_level === 'medium' ? '中' : '低'}
                         </span>
                         <span className="badge badge-neutral">{r.type}</span>
-                        <span>{r.requirement}</span>
+                        <span>{stripIndex(r.requirement)}</span>
                       </li>
                     ))}
                   </ul>

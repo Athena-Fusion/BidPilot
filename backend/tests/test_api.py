@@ -258,3 +258,19 @@ async def test_long_document_model_coverage(isolated_files, monkeypatch, private
     assert result["mode"] == "mixed"
     assert len(covered) == 2 and "2 段已纳入摘录" in result["source_note"]
     assert result["source_note"] in result["reports"]["files"][0]["content"]
+
+
+@pytest.mark.anyio
+async def test_export_docx_recovers_sample_when_cache_empty(isolated_files):
+    from backend.main import _analysis_cache
+
+    _analysis_cache.clear()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test/api") as client:
+        response = await client.post(
+            "export/docx",
+            json={"task_id": "stale_task_id", "tender_id": "sample_001"},
+        )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )

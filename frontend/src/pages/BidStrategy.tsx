@@ -1,18 +1,46 @@
-import { useState } from 'react';
-import { Banknote, Info, Target, TrendingUp } from 'lucide-react';
-import { checkedMaterials, getStoredAnalysisResult, storeCheckedMaterials } from '../utils/storage';
+import { useEffect, useState } from 'react';
+import { Banknote, Check, Copy, Info, Target, TrendingUp } from 'lucide-react';
+import { checkedMaterials, storeCheckedMaterials, useAnalysisResult } from '../utils/storage';
+import { stripIndex } from '../utils/text';
 import EmptyState from '../components/EmptyState';
 import ReportHeading from '../components/ReportHeading';
 
 export default function BidStrategy() {
-  const analysis = getStoredAnalysisResult();
+  const analysis = useAnalysisResult();
   const strategy = analysis?.strategy;
-  const [checked, setChecked] = useState(() => checkedMaterials(analysis?.task_id || ''));
+  const taskId = analysis?.task_id || '';
+  const [checked, setChecked] = useState(() => checkedMaterials(taskId));
   const [saved, setSaved] = useState(true);
+  const [copiedList, setCopiedList] = useState(false);
+
+  useEffect(() => {
+    setChecked(checkedMaterials(taskId));
+    setSaved(true);
+    setCopiedList(false);
+  }, [taskId]);
+
+  useEffect(() => {
+    if (!copiedList) return;
+    const timer = setTimeout(() => setCopiedList(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copiedList]);
 
   const totalMaterials = strategy?.material_checklist.length ?? 0;
   const materialPercent = totalMaterials > 0 ? Math.round((checked.length / totalMaterials) * 100) : 0;
   const reject = strategy?.recommendation.includes('不建议');
+
+  const copyChecklist = async () => {
+    if (!strategy?.material_checklist.length) return;
+    const lines = strategy.material_checklist.map(
+      (item, i) => `- [${checked.includes(i) ? 'x' : ' '}] ${stripIndex(item)}`,
+    );
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedList(true);
+    } catch {
+      setCopiedList(false);
+    }
+  };
 
   return (
     <div className="report-page">
@@ -67,14 +95,36 @@ export default function BidStrategy() {
             <section className="panel-flush strategy-materials" aria-labelledby="strategy-material-heading">
               <div className="panel-head">
                 <h2 id="strategy-material-heading">材料准备清单</h2>
-                <span className="badge badge-neutral" role="status">
-                  已准备 {checked.length} / {totalMaterials} 项
-                </span>
+                <div className="card-head-meta">
+                  <span className="badge badge-neutral" role="status">
+                    已准备 {checked.length} / {totalMaterials} 项
+                  </span>
+                  {totalMaterials > 0 && (
+                    <button type="button" className="btn-ghost-sm" onClick={copyChecklist}>
+                      {copiedList ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                      <span>{copiedList ? '已复制' : '复制清单'}</span>
+                    </button>
+                  )}
+                  {checked.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn-ghost-sm"
+                      onClick={() => {
+                        setChecked([]);
+                        setSaved(storeCheckedMaterials(analysis.task_id, []));
+                      }}
+                    >
+                      重置
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="panel-body pt-3">
-                <div className="progress" aria-hidden="true">
-                  <span style={{ width: `${materialPercent}%` }} />
-                </div>
+                {checked.length > 0 && (
+                  <div className="progress" aria-hidden="true">
+                    <span style={{ width: `${materialPercent}%` }} />
+                  </div>
+                )}
                 {!saved && (
                   <p className="report-note mt-2" role="alert">
                     当前浏览器无法保存勾选状态。
@@ -95,7 +145,7 @@ export default function BidStrategy() {
                             setSaved(storeCheckedMaterials(analysis.task_id, next));
                           }}
                         />
-                        <span>{item}</span>
+                        <span>{stripIndex(item)}</span>
                       </label>
                     </li>
                   ))}

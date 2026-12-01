@@ -1,26 +1,62 @@
-import React, { useState } from 'react';
-import { Info } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronsDownUp, ChevronsUpDown, Download, Info, Search, X } from 'lucide-react';
 import type { RiskItem } from '../types';
 import RiskTable from '../components/RiskTable';
-import { getStoredAnalysisResult } from '../utils/storage';
+import { useAnalysisResult } from '../utils/storage';
 import EmptyState from '../components/EmptyState';
 import ReportHeading from '../components/ReportHeading';
+import { downloadBlob } from '../api/worksheets';
 
 interface RiskReviewProps {
   risks?: RiskItem[];
 }
 
+const severityLabel: Record<string, string> = {
+  high: '高风险',
+  medium: '中风险',
+  low: '低风险',
+};
+
 export default function RiskReview({ risks = [] }: RiskReviewProps) {
   const [filter, setFilter] = useState<string>('all');
+  const [query, setQuery] = useState('');
+  const [expandAll, setExpandAll] = useState(false);
 
-  // 从 sessionStorage 恢复分析结果
-  const storedResult = getStoredAnalysisResult();
+  const storedResult = useAnalysisResult();
   const resultRisks: RiskItem[] = risks.length > 0 ? risks : storedResult?.risks || [];
-  const filtered = filter === 'all' ? resultRisks : resultRisks.filter((r) => r.severity === filter);
+  const trimmed = query.trim().toLowerCase();
+  const filtered = resultRisks.filter((r) => {
+    if (filter !== 'all' && r.severity !== filter) return false;
+    if (!trimmed) return true;
+    return [r.risk, r.risk_type, r.action, r.evidence].some((v) =>
+      String(v || '').toLowerCase().includes(trimmed),
+    );
+  });
 
   const highCount = resultRisks.filter((r) => r.severity === 'high').length;
   const medCount = resultRisks.filter((r) => r.severity === 'medium').length;
   const lowCount = resultRisks.filter((r) => r.severity === 'low').length;
+  const hasEvidence = filtered.some((r) => !!r.evidence);
+
+  const exportMarkdown = () => {
+    const title = storedResult?.tender_name || '投标项目';
+    const lines = [
+      `# 风险核验清单 - ${title}`,
+      '',
+      `共 ${filtered.length} 项`,
+      '',
+      ...filtered.map((r, i) => {
+        const level = severityLabel[r.severity] || '中风险';
+        const evidence = r.evidence ? `\n  - 依据：${r.evidence.replace(/\n+/g, ' ')}` : '';
+        return `- [ ] ${i + 1}. **【${level} · ${r.risk_type || '其他'}】${r.risk}**\n  - 建议：${r.action}${evidence}`;
+      }),
+      '',
+    ];
+    downloadBlob(
+      new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' }),
+      `${title}-风险清单.md`,
+    );
+  };
 
   return (
     <div className="report-page">
@@ -76,20 +112,67 @@ export default function RiskReview({ risks = [] }: RiskReviewProps) {
 
       {resultRisks.length > 0 ? (
         <div className="risk-results">
-          {filtered.length ? (
-            <div className="panel-flush">
-              <RiskTable risks={filtered} />
+          <div className="panel-flush">
+            <div className="panel-head risk-toolbar">
+              <div className="risk-search">
+                <Search size={14} className="risk-search-icon" aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="搜索风险项"
+                  placeholder="搜索风险项、类型或处理建议…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {query && (
+                  <button
+                    type="button"
+                    aria-label="清空搜索"
+                    className="risk-search-clear"
+                    onClick={() => setQuery('')}
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              <div className="card-head-meta">
+                {hasEvidence && (
+                  <button
+                    type="button"
+                    className="btn-ghost-sm"
+                    onClick={() => setExpandAll((prev) => !prev)}
+                  >
+                    {expandAll ? <ChevronsDownUp size={13} aria-hidden="true" /> : <ChevronsUpDown size={13} aria-hidden="true" />}
+                    <span>{expandAll ? '收起全部依据' : '展开全部依据'}</span>
+                  </button>
+                )}
+                {filtered.length > 0 && (
+                  <button type="button" className="btn-ghost-sm" onClick={exportMarkdown}>
+                    <Download size={13} aria-hidden="true" />
+                    <span>导出风险清单</span>
+                  </button>
+                )}
+              </div>
             </div>
-          ) : (
-            <div className="panel">
-              <p role="status" className="text-sm text-[#697386]">
-                当前等级没有风险项。{' '}
-                <button className="ws-text" onClick={() => setFilter('all')}>
-                  查看全部风险
-                </button>
-              </p>
-            </div>
-          )}
+            {filtered.length ? (
+              <RiskTable risks={filtered} expandAll={expandAll} />
+            ) : (
+              <div className="p-5">
+                <p role="status" className="text-sm text-[#697386]">
+                  当前筛选条件下没有匹配的风险项。{' '}
+                  <button
+                    type="button"
+                    className="ws-text"
+                    onClick={() => {
+                      setFilter('all');
+                      setQuery('');
+                    }}
+                  >
+                    重置筛选
+                  </button>
+                </p>
+              </div>
+            )}
+          </div>
         </div>
       ) : storedResult ? (
         <div className="panel">

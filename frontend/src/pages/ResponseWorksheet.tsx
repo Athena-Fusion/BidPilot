@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Link2, ChevronLeft, ChevronRight, Download, ListChecks, Search } from 'lucide-react';
+import { Link2, ChevronLeft, ChevronRight, Download, Info, ListChecks, Search } from 'lucide-react';
 import { USE_STATIC_MOCK } from '../api/client';
 import { createSheet, readSheet, projectList, remember, getBidDocument, SheetError } from '../api/worksheets';
 import { getStoredAnalysisResult } from '../utils/storage';
@@ -74,9 +74,6 @@ function ProjectList() {
           </div>
         )}
       </header>
-      {!session() && (
-        <p className="ws-muted mb-3">示例修改保存在本浏览器。</p>
-      )}
       {result && (
         <section className="ws-project">
           <ListChecks size={22} />
@@ -108,6 +105,7 @@ function ProjectList() {
       )}
       {listState === 'ready' && !result && !recent.length && (
         <section className="ws-project">
+          <ListChecks size={22} />
           <div>
             <h2>还没有响应表</h2>
             <p>先分析招标文件，再从分析结果创建响应表。</p>
@@ -116,6 +114,12 @@ function ProjectList() {
             去招标分析
           </Link>
         </section>
+      )}
+      {!session() && (
+        <p className="report-note-inline">
+          <Info size={14} aria-hidden="true" />
+          <span>示例修改仅保存在本浏览器。</span>
+        </p>
       )}
     </div>
   );

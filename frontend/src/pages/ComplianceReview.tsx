@@ -1,13 +1,25 @@
+import { useEffect, useState } from 'react';
 import { Info } from 'lucide-react';
-import { getStoredAnalysisResult } from '../utils/storage';
+import { checkedCompliance, storeCheckedCompliance, useAnalysisResult } from '../utils/storage';
 import EmptyState from '../components/EmptyState';
 import ReportHeading from '../components/ReportHeading';
 
 export default function ComplianceReview() {
-  const analysis = getStoredAnalysisResult();
+  const analysis = useAnalysisResult();
   const compliance = analysis?.compliance;
+  const taskId = analysis?.task_id || '';
+  const [checked, setChecked] = useState<number[]>(() => checkedCompliance(taskId));
+  const [saved, setSaved] = useState(true);
+
+  useEffect(() => {
+    setChecked(checkedCompliance(taskId));
+    setSaved(true);
+  }, [taskId]);
+
   const rateNum = compliance ? parseFloat(compliance.pass_rate) : NaN;
   const showRateBar = Number.isFinite(rateNum) && rateNum >= 0 && rateNum <= 100;
+  const totalManual = compliance?.manual_review_items.length ?? 0;
+  const manualPercent = totalManual > 0 ? Math.round((checked.length / totalManual) * 100) : 0;
 
   return (
     <div className="report-page">
@@ -25,7 +37,7 @@ export default function ComplianceReview() {
             </div>
 
             <div className="metric-cell compliance-rate-cell">
-              <span className="metric-label">通过率</span>
+              <span className="metric-label">{showRateBar ? '通过率' : '核验结论'}</span>
               <span className={`metric-value${showRateBar ? '' : ' metric-value-text'}`}>{compliance.pass_rate}</span>
               {showRateBar && (
                 <div className="progress" aria-hidden="true">
@@ -46,7 +58,7 @@ export default function ComplianceReview() {
 
             <div className="metric-cell is-brand">
               <span className="metric-label"><i className="metric-dot" aria-hidden="true" />待人工确认</span>
-              <span className="metric-value">{compliance.manual_review_items.length}</span>
+              <span className="metric-value">{Math.max(0, totalManual - checked.length)}</span>
             </div>
           </section>
 
@@ -73,20 +85,58 @@ export default function ComplianceReview() {
               ),
           )}
 
-          {(compliance.manual_review_items.length > 0 || compliance.suggestions.length > 0) && (
+          {(totalManual > 0 || compliance.suggestions.length > 0) && (
             <div className="compliance-columns">
-              {compliance.manual_review_items.length > 0 && (
+              {totalManual > 0 && (
                 <section className="panel-flush">
                   <div className="panel-head">
                     <h2>待人工确认项</h2>
-                    <span className="badge badge-neutral">{compliance.manual_review_items.length} 项</span>
+                    <div className="card-head-meta">
+                      <span className="badge badge-neutral" role="status">
+                        已确认 {checked.length} / {totalManual} 项
+                      </span>
+                      {checked.length > 0 && (
+                        <button
+                          type="button"
+                          className="btn-ghost-sm"
+                          onClick={() => {
+                            setChecked([]);
+                            setSaved(storeCheckedCompliance(taskId, []));
+                          }}
+                        >
+                          重置
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="panel-body">
+                    {checked.length > 0 && (
+                      <div className="progress mb-3" aria-hidden="true">
+                        <span style={{ width: `${manualPercent}%` }} />
+                      </div>
+                    )}
+                    {!saved && (
+                      <p className="report-note mb-2" role="alert">
+                        当前浏览器无法保存勾选状态。
+                      </p>
+                    )}
                     <ul className="compliance-checklist">
                       {compliance.manual_review_items.map((item, i) => (
                         <li key={i}>
-                          <span className="compliance-check-box" aria-hidden="true" />
-                          <span>{item}</span>
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={checked.includes(i)}
+                              onChange={(e) => {
+                                const next = e.target.checked
+                                  ? [...checked, i]
+                                  : checked.filter((existing) => existing !== i);
+                                setChecked(next);
+                                setSaved(storeCheckedCompliance(taskId, next));
+                              }}
+                            />
+                            <span>{item}</span>
+                          </label>
                         </li>
                       ))}
                     </ul>

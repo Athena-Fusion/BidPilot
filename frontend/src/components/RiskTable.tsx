@@ -1,8 +1,10 @@
 import React from 'react';
+import { ChevronRight } from 'lucide-react';
 import type { RiskItem } from '../types';
 
 interface RiskTableProps {
   risks: RiskItem[];
+  expandAll?: boolean;
 }
 
 const severityConfig: Record<string, { label: string; cls: string }> = {
@@ -11,7 +13,7 @@ const severityConfig: Record<string, { label: string; cls: string }> = {
   low: { label: '低', cls: 'badge badge-low' },
 };
 
-export default function RiskTable({ risks }: RiskTableProps) {
+export default function RiskTable({ risks, expandAll = false }: RiskTableProps) {
   if (!risks.length) return <div className="text-sm text-slate-600 p-5">暂无风险数据</div>;
 
   return (
@@ -33,9 +35,16 @@ export default function RiskTable({ risks }: RiskTableProps) {
                 <td role="cell">
                   <span className="font-medium text-[#0A2540]">{r.risk}</span>
                   {r.evidence && (
-                    <details className="mt-1.5 text-xs">
-                      <summary className="cursor-pointer py-0.5">查看依据</summary>
-                      <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed text-[#697386]">{r.evidence}</p>
+                    <details
+                      key={`${i}-${expandAll ? 'open' : 'closed'}`}
+                      open={expandAll || undefined}
+                      className="risk-evidence mt-1.5 text-xs"
+                    >
+                      <summary className="cursor-pointer py-0.5">
+                        <ChevronRight size={13} aria-hidden="true" />
+                        <span>查看依据</span>
+                      </summary>
+                      <p className="risk-evidence-text">{r.evidence}</p>
                     </details>
                   )}
                 </td>

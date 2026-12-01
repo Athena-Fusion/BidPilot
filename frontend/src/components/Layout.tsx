@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigationType } from 'react-router-dom';
 import {
+  ChevronRight,
   Compass,
   LayoutGrid,
   Menu,
@@ -164,7 +165,7 @@ export default function Layout({ children, modeLabel }: { children: ReactNode; m
             ))}
           </div>
 
-          {activeAnalysis ? (
+          {activeAnalysis && (
             <Link
               to="/analysis"
               state={{ tenderId: activeAnalysis.tender_id }}
@@ -181,12 +182,13 @@ export default function Layout({ children, modeLabel }: { children: ReactNode; m
                 {activeAnalysis.basic_info?.budget || `${activeAnalysis.risks.length} 项风险`}
               </span>
             </Link>
-          ) : (
-            <div className="shell-context-empty">当前未加载项目</div>
           )}
 
-          <div className="shell-nav-group">
-            <span className="shell-nav-title">分析报告</span>
+          <div className={`shell-nav-group${!activeAnalysis ? ' shell-nav-group-divided' : ''}`}>
+            <div className="shell-nav-title-row">
+              <span className="shell-nav-title">分析报告</span>
+              {!activeAnalysis && <span className="shell-nav-hint">未加载</span>}
+            </div>
             {reportPages.map(({ path, label }) => {
               const Icon = reportIcons[path] || PenLine;
               return (
@@ -207,7 +209,9 @@ export default function Layout({ children, modeLabel }: { children: ReactNode; m
 
         <div className="shell-sidebar-foot">
           <div className="shell-status-pill" role="status">
-            <span className="shell-status-dot" data-tone={statusTone} aria-hidden="true" />
+            <span className="shell-icon-slot" aria-hidden="true">
+              <span className="shell-status-dot" data-tone={statusTone} />
+            </span>
             <span>{modeLabel}</span>
           </div>
           {!USE_STATIC_MOCK && (
@@ -217,8 +221,11 @@ export default function Layout({ children, modeLabel }: { children: ReactNode; m
               onClick={() => setOpen(false)}
               className="shell-account"
             >
-              <UserRound size={15} aria-hidden="true" />
-              <span>{member?.name || '登录工作区'}</span>
+              <span className="shell-icon-slot" aria-hidden="true">
+                <UserRound size={15} strokeWidth={1.75} />
+              </span>
+              <span className="shell-account-label">{member?.name || '登录工作区'}</span>
+              <ChevronRight size={14} className="shell-account-chevron" aria-hidden="true" />
             </NavLink>
           )}
         </div>

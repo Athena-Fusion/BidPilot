@@ -13,7 +13,7 @@ import {
 import { api, USE_STATIC_MOCK } from '../api/client';
 import { session } from '../api/session';
 import type { SampleTender, HealthResult } from '../types';
-import { getStoredAnalysisResult } from '../utils/storage';
+import { useAnalysisResult } from '../utils/storage';
 import './dashboard.css';
 
 interface DashboardProps {
@@ -32,7 +32,7 @@ export default function Dashboard({ health, refreshHealth }: DashboardProps) {
   const [samples, setSamples] = useState<SampleTender[] | null>(null);
   const [sampleError, setSampleError] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const last = getStoredAnalysisResult();
+  const last = useAnalysisResult();
   const member = session();
   useEffect(() => {
     let active = true;
@@ -91,9 +91,6 @@ export default function Dashboard({ health, refreshHealth }: DashboardProps) {
               </Link>
             </div>
             <div className="card-head-meta">
-              <Link to="/responses" className="text-xs font-medium text-[#64748B] hover:text-[#1E4B8F] mr-2">
-                条款响应表
-              </Link>
               <Link to="/analysis" state={{ tenderId: last.tender_id }} className="home-continue-link">
                 <span>继续查看</span>
                 <ArrowRight size={14} aria-hidden="true" />
@@ -113,7 +110,10 @@ export default function Dashboard({ health, refreshHealth }: DashboardProps) {
               <span className="metric-label"><i className="metric-dot" aria-hidden="true" />技术方案</span>
               <span className="metric-value">{last.solution.sections.length} 章</span>
             </Link>
-            <Link to="/compliance" className="metric-cell is-success">
+            <Link
+              to="/compliance"
+              className={`metric-cell ${last.compliance.critical_issues.length || last.compliance.warnings.length ? 'is-warning' : 'is-success'}`}
+            >
               <span className="metric-label"><i className="metric-dot" aria-hidden="true" />合规审查</span>
               <span className={`metric-value${passRateIsNumeric ? '' : ' metric-value-text'}`}>
                 {passRateText}
@@ -148,7 +148,7 @@ export default function Dashboard({ health, refreshHealth }: DashboardProps) {
             <ul className="home-samples">
               {samples.map(sample => (
                 <li key={sample.id}>
-                  <Link to="/analysis" state={{ tenderId: sample.id }} className="home-sample-row">
+                  <Link to="/analysis" state={{ tenderId: sample.id, autoRun: true }} className="home-sample-row">
                     <div className="home-sample-main">
                       <strong>{sample.name}</strong>
                       <p>{sample.description || sample.industry}</p>

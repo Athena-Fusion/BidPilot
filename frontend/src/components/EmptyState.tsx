@@ -1,4 +1,8 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Loader2 } from 'lucide-react';
+import { api } from '../api/client';
+import { setStoredAnalysisResult } from '../utils/storage';
 
 export type EmptyVariant = 'risk' | 'strategy' | 'document' | 'compliance' | 'default';
 
@@ -99,6 +103,23 @@ export default function EmptyState({
   variant = 'default',
   highlights,
 }: EmptyStateProps) {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const loadSample = async () => {
+    if (loading) return;
+    setLoading(true);
+    setError('');
+    try {
+      const analysis = await api.analyzeTender('sample_001');
+      setStoredAnalysisResult(analysis);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '示例加载失败，请稍后重试。');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <section className="report-empty">
       <EmptyIllustration variant={variant} />
@@ -114,9 +135,17 @@ export default function EmptyState({
           ))}
         </ul>
       )}
+      {error && (
+        <p role="alert" className="text-xs text-[#B42318] mt-3">
+          {error}
+        </p>
+      )}
       <div className="report-empty-actions">
         <Link to="/analysis" className="ws-button primary">前往招标分析</Link>
-        <Link to="/analysis" state={{ tenderId: 'sample_001' }} className="ws-button">加载示例项目</Link>
+        <button type="button" className="ws-button" onClick={loadSample} disabled={loading}>
+          {loading && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+          {loading ? '加载示例中…' : '加载示例项目'}
+        </button>
       </div>
     </section>
   );

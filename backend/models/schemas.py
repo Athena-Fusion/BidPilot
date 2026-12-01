@@ -200,6 +200,7 @@ class AnalyzeRequest(BaseModel):
 
 class ExportRequest(BaseModel):
     task_id: str = ""
+    tender_id: str = ""
     report_type: str = "all"
 
 

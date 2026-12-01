@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { ReportFile } from '../types';
-import { Download, ChevronDown, ChevronUp } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Copy, Download } from 'lucide-react';
+import MarkdownView from './MarkdownView';
 
 interface ReportViewerProps {
   reports: ReportFile[];
@@ -10,8 +11,29 @@ interface ReportViewerProps {
 export default function ReportViewer({ reports, onExport }: ReportViewerProps) {
   const [index, setIndex] = useState(0);
   const [expanded, setExpanded] = useState(true);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setCopied(false);
+  }, [index, reports]);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
   const report = reports[index];
   if (!report) return <p className="text-sm text-[#697386] py-4">暂无报告</p>;
+
+  const copyContent = async () => {
+    try {
+      await navigator.clipboard.writeText(report.content);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   return (
     <div className="panel-flush">
@@ -35,6 +57,10 @@ export default function ReportViewer({ reports, onExport }: ReportViewerProps) {
           {expanded ? <ChevronUp size={15} aria-hidden="true" /> : <ChevronDown size={15} aria-hidden="true" />}
           {expanded ? '收起' : '展开'}
         </button>
+        <button type="button" onClick={copyContent} className="ws-button">
+          {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+          {copied ? '已复制' : '复制正文'}
+        </button>
         <button onClick={() => onExport(report)} className="ws-button">
           <Download size={14} aria-hidden="true" /> 下载当前报告
         </button>
@@ -47,7 +73,7 @@ export default function ReportViewer({ reports, onExport }: ReportViewerProps) {
         hidden={!expanded}
         className="report-viewer-body"
       >
-        <pre>{report.content}</pre>
+        <MarkdownView source={report.content} />
       </div>
     </div>
   );

@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ReportFile } from '../types';
 import ReportViewer from '../components/ReportViewer';
 import ResponseTableComp from '../components/ResponseTable';
-import { AlertCircle, Download, Info } from 'lucide-react';
-import { getStoredAnalysisResult } from '../utils/storage';
+import MarkdownView from '../components/MarkdownView';
+import { AlertCircle, Check, Copy, Download, Info } from 'lucide-react';
+import { useAnalysisResult } from '../utils/storage';
 import EmptyState from '../components/EmptyState';
 import ReportHeading from '../components/ReportHeading';
 import { api, USE_STATIC_MOCK } from '../api/client';
@@ -19,10 +20,37 @@ function jumpToChapter(index: number) {
 }
 
 export default function DocumentWriter() {
-  const result = getStoredAnalysisResult();
+  const result = useAnalysisResult();
   const [wordError, setWordError] = useState('');
   const [wordBusy, setWordBusy] = useState(false);
   const [tab, setTab] = useState<WriterTab>('draft');
+  const [activeChapter, setActiveChapter] = useState(0);
+  const [copiedChapter, setCopiedChapter] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (copiedChapter === null) return;
+    const timer = setTimeout(() => setCopiedChapter(null), 1500);
+    return () => clearTimeout(timer);
+  }, [copiedChapter]);
+
+  useEffect(() => {
+    if (tab !== 'draft') return;
+    const headings = Array.from(document.querySelectorAll<HTMLElement>('[id^="draft-chapter-"]'));
+    if (!headings.length) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const idx = Number(entry.target.id.replace('draft-chapter-', ''));
+            if (Number.isFinite(idx)) setActiveChapter(idx);
+          }
+        }
+      },
+      { rootMargin: '0px 0px -70% 0px' },
+    );
+    for (const h of headings) observer.observe(h);
+    return () => observer.disconnect();
+  }, [tab, result?.task_id]);
 
   const download = (report: ReportFile) => {
     downloadBlob(new Blob([report.content], { type: 'text/markdown;charset=utf-8' }), report.name);
@@ -34,7 +62,7 @@ export default function DocumentWriter() {
     setWordError('');
     try {
       downloadBlob(
-        await api.exportDocx(result.task_id),
+        await api.exportDocx(result.task_id, result.tender_id),
         `${result.tender_name || result.task_id}-投标工作稿.docx`,
       );
     } catch (error) {
@@ -62,10 +90,12 @@ export default function DocumentWriter() {
     );
   }
 
+  const hasBusinessResponseTable = result.response_tables.business_response.length > 0;
   const totalTableRows =
-    result.business_response.items.length +
     result.response_tables.technical_response.length +
-    result.response_tables.business_response.length;
+    (hasBusinessResponseTable
+      ? result.response_tables.business_response.length
+      : result.business_response.items.length);
 
   return (
     <div className="report-page">
@@ -157,7 +187,11 @@ export default function DocumentWriter() {
               <ol>
                 {result.solution.sections.map((section, i) => (
                   <li key={i}>
-                    <button type="button" onClick={() => jumpToChapter(i)}>
+                    <button
+                      type="button"
+                      aria-current={activeChapter === i ? 'true' : undefined}
+                      onClick={() => jumpToChapter(i)}
+                    >
                       {section.title}
                     </button>
                   </li>
@@ -175,10 +209,28 @@ export default function DocumentWriter() {
             <div className="writer-chapters">
               {result.solution.sections.map((s, i) => (
                 <div key={i} className="writer-section">
-                  <h3 id={`draft-chapter-${i}`} tabIndex={-1}>
-                    {s.title}
-                  </h3>
-                  <p className="whitespace-pre-line">{s.content}</p>
+                  <div className="writer-section-head">
+                    <h3 id={`draft-chapter-${i}`} tabIndex={-1}>
+                      {s.title}
+                    </h3>
+                    <button
+                      type="button"
+                      className="btn-ghost-sm"
+                      aria-label={copiedChapter === i ? `已复制 ${s.title}` : `复制本节 ${s.title}`}
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(`${s.title}\n\n${s.content}`);
+                          setCopiedChapter(i);
+                        } catch {
+                          setCopiedChapter(null);
+                        }
+                      }}
+                    >
+                      {copiedChapter === i ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+                      <span>{copiedChapter === i ? '已复制' : '复制本节'}</span>
+                    </button>
+                  </div>
+                  <MarkdownView source={s.content} compact />
                   {s.needs_review && <span className="badge badge-medium">需人工确认</span>}
                 </div>
               ))}
@@ -189,51 +241,62 @@ export default function DocumentWriter() {
 
       {tab === 'tables' && (
         <>
-          <section className="panel-flush report-section">
-            <div className="panel-head">
-              <h2>商务响应</h2>
-              <span className="badge badge-neutral">{result.business_response.items.length} 项</span>
-            </div>
-            <div className="overflow-x-auto">
-              <table role="table" aria-label="商务条款响应" className="report-table">
-                <thead role="rowgroup">
-                  <tr role="row">
-                    <th role="columnheader" className="text-left">条款</th>
-                    <th role="columnheader" className="text-left">要求</th>
-                    <th role="columnheader" className="text-left">响应</th>
-                  </tr>
-                </thead>
-                <tbody role="rowgroup">
-                  {result.business_response.items.map((item, i) => (
-                    <tr role="row" key={i}>
-                      <td role="cell" className="col-nowrap font-semibold text-[#0F172A]">{item.clause}</td>
-                      <td role="cell" data-label="要求">{item.requirement}</td>
-                      <td role="cell" data-label="响应">{item.response}</td>
+          {hasBusinessResponseTable ? (
+            <section className="panel-flush report-section">
+              <div className="panel-head">
+                <h2>商务响应表</h2>
+                <span className="badge badge-neutral">{result.response_tables.business_response.length} 项</span>
+              </div>
+              <ResponseTableComp
+                rows={result.response_tables.business_response}
+                clauses={
+                  result.business_response.items.length === result.response_tables.business_response.length
+                    ? result.business_response.items.map((item) => item.clause)
+                    : undefined
+                }
+              />
+            </section>
+          ) : (
+            <section className="panel-flush report-section">
+              <div className="panel-head">
+                <h2>商务响应</h2>
+                <span className="badge badge-neutral">{result.business_response.items.length} 项</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table role="table" aria-label="商务条款响应" className="report-table">
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th role="columnheader" className="text-left">条款</th>
+                      <th role="columnheader" className="text-left">要求</th>
+                      <th role="columnheader" className="text-left">响应</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+                  </thead>
+                  <tbody role="rowgroup">
+                    {result.business_response.items.map((item, i) => (
+                      <tr role="row" key={i}>
+                        <td role="cell" className="col-nowrap font-semibold text-[#0F172A]">{item.clause}</td>
+                        <td role="cell" data-label="要求" className="whitespace-pre-line">{item.requirement}</td>
+                        <td role="cell" data-label="响应">{item.response}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
           <section className="panel-flush report-section">
             <div className="panel-head">
               <h2>技术响应表</h2>
-              <Link className="text-xs font-semibold text-[#1E4B8F] hover:underline" to="/responses">
-                分派核验与 Excel 导出
-              </Link>
+              <div className="card-head-meta">
+                <span className="badge badge-neutral">{result.response_tables.technical_response.length} 项</span>
+                <Link className="text-xs font-semibold text-[#1E4B8F] hover:underline" to="/responses">
+                  分派核验与 Excel 导出
+                </Link>
+              </div>
             </div>
             <ResponseTableComp rows={result.response_tables.technical_response} />
           </section>
-
-          {result.response_tables.business_response.length > 0 && (
-            <section className="panel-flush report-section">
-              <div className="panel-head">
-                <h2>商务响应表</h2>
-              </div>
-              <ResponseTableComp rows={result.response_tables.business_response} />
-            </section>
-          )}
         </>
       )}
 

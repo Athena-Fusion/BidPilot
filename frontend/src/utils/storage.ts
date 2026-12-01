@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react';
 import type { AnalysisResult } from '../types';
 
 const STORAGE_KEY = 'bidpilot_result';
 const CHECKLIST_KEY = 'bidpilot_checklists';
+const COMPLIANCE_CHECKLIST_KEY = 'bidpilot_compliance_checklists';
 let current: AnalysisResult | null = null;
 
 export function getStoredAnalysisResult(): AnalysisResult | null {
@@ -39,25 +41,56 @@ export function clearStoredAnalysisResult() {
   try {
     sessionStorage.removeItem(STORAGE_KEY);
     sessionStorage.removeItem(CHECKLIST_KEY);
+    sessionStorage.removeItem(COMPLIANCE_CHECKLIST_KEY);
   } catch { /* Memory was already cleared. */ }
   window.dispatchEvent(new Event('bidpilot:analysis-changed'));
 }
 
-function materialChecklists(): Record<string, number[]> {
-  const raw = JSON.parse(sessionStorage.getItem(CHECKLIST_KEY) || '{}');
+export function useAnalysisResult(): AnalysisResult | null {
+  const [analysis, setAnalysis] = useState<AnalysisResult | null>(getStoredAnalysisResult);
+  useEffect(() => {
+    const sync = () => setAnalysis(getStoredAnalysisResult());
+    window.addEventListener('bidpilot:analysis-changed', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('bidpilot:analysis-changed', sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+  return analysis;
+}
+
+function checklistMap(storageKey: string): Record<string, number[]> {
+  const raw = JSON.parse(sessionStorage.getItem(storageKey) || '{}');
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
 }
 
-export function checkedMaterials(task: string): number[] {
+function readChecklist(storageKey: string, task: string): number[] {
   try {
-    const values = materialChecklists()[task];
+    const values = checklistMap(storageKey)[task];
     return Array.isArray(values) ? values.filter(Number.isInteger) : [];
   } catch { return []; }
 }
 
-export function storeCheckedMaterials(task: string, values: number[]) {
+function writeChecklist(storageKey: string, task: string, values: number[]): boolean {
   try {
-    sessionStorage.setItem(CHECKLIST_KEY, JSON.stringify({ ...materialChecklists(), [task]: values }));
+    sessionStorage.setItem(storageKey, JSON.stringify({ ...checklistMap(storageKey), [task]: values }));
     return true;
   } catch { return false; }
+}
+
+export function checkedMaterials(task: string): number[] {
+  return readChecklist(CHECKLIST_KEY, task);
+}
+
+export function storeCheckedMaterials(task: string, values: number[]) {
+  return writeChecklist(CHECKLIST_KEY, task, values);
+}
+
+export function checkedCompliance(task: string): number[] {
+  return readChecklist(COMPLIANCE_CHECKLIST_KEY, task);
+}
+
+export function storeCheckedCompliance(task: string, values: number[]) {
+  return writeChecklist(COMPLIANCE_CHECKLIST_KEY, task, values);
 }
