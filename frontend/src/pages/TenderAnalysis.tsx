@@ -78,7 +78,10 @@ export default function TenderAnalysis({ maxUploadBytes, modelAvailable }: { max
   };
   useEffect(() => {
     loadSamples();
-    return () => controller.current?.abort();
+    return () => {
+      controller.current?.abort();
+      autoRanKey.current = '';
+    };
   }, []);
 
   useEffect(() => {
@@ -119,8 +122,8 @@ export default function TenderAnalysis({ maxUploadBytes, modelAvailable }: { max
     };
   }, [loading, activityAttempt]);
 
-  const runAnalyze = async (targetId: string) => {
-    if (!targetId || busy) return;
+  const runAnalyze = async (targetId: string, force = false) => {
+    if (!targetId || (busy && !force)) return;
     const request = new AbortController();
     controller.current = request;
     setLoading(true);
@@ -138,7 +141,7 @@ export default function TenderAnalysis({ maxUploadBytes, modelAvailable }: { max
     } catch (e) {
       if (!request.signal.aborted) setError(e instanceof Error ? e.message : '分析失败，请重试。');
     } finally {
-      if (!request.signal.aborted) setLoading(false);
+      if (controller.current === request) setLoading(false);
     }
   };
 
@@ -156,11 +159,11 @@ export default function TenderAnalysis({ maxUploadBytes, modelAvailable }: { max
       setSelectedId(state.tenderId);
       if (!state.tenderId.startsWith('upload_')) setUploadName('');
     }
-    if (state?.autoRun && state.tenderId && result?.tender_id !== state.tenderId && !busy) {
+    if (state?.autoRun && state.tenderId && result?.tender_id !== state.tenderId && !uploading) {
       const key = `${location.key}:${state.tenderId}`;
       if (autoRanKey.current !== key) {
         autoRanKey.current = key;
-        void runAnalyze(state.tenderId);
+        void runAnalyze(state.tenderId, true);
       }
     }
   }, [location.key, location.state]);

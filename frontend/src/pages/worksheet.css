@@ -7,8 +7,10 @@
   margin-inline: auto;
 }
 .clause-dialog h2 {
-  font-size: clamp(1.25rem, 2vw, 1.55rem);
-  font-weight: 700;
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 2vw, 1.5rem);
+  font-weight: 600;
+  letter-spacing: -.015em;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -42,8 +44,8 @@
 }
 .ws-title h1 { text-wrap: balance; }
 .ws-title:has(h1) {
-  padding-bottom: 1rem;
-  margin-bottom: 1.25rem;
+  padding-bottom: 1.15rem;
+  margin-bottom: 1.5rem;
   border-bottom: 1px solid var(--line);
 }
 .ws-button,
@@ -57,11 +59,11 @@
   min-height: 38px;
   border: 1px solid var(--control-line);
   border-radius: var(--radius-sm);
-  padding: 0.4rem 0.85rem;
+  padding: 0.4rem 0.9rem;
   background: var(--paper);
   color: var(--ink);
-  font-size: 0.84rem;
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 500;
   box-shadow: var(--shadow-sm);
 }
 .ws-button:not(.primary):not(:disabled):hover, .ws-foot button:not(:disabled):hover,
@@ -72,6 +74,7 @@
 .ws-button:not(:disabled):active { transform: translateY(1px); }
 .ws-button.primary {
   color: white;
+  font-weight: 600;
   background: var(--accent);
   border-color: var(--accent);
   box-shadow: var(--shadow-sm);
@@ -110,7 +113,7 @@
 }
 .ws-project,
 .ws-projects {
-  padding: 1.15rem 1.25rem;
+  padding: 1.2rem var(--panel-px);
   margin-top: 1.15rem;
 }
 .ws-project > svg {

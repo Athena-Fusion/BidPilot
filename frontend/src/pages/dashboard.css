@@ -3,7 +3,7 @@
   margin-inline: auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1.35rem;
+  gap: 1.5rem;
 }
 .home-page > * { min-width: 0; }
 .home-page .page-head { margin-bottom: 0; }
@@ -65,6 +65,7 @@
 .home-examples-head h2 {
   font-size: .9375rem;
   font-weight: 600;
+  letter-spacing: -.01em;
   color: var(--ink);
 }
 .home-empty {
@@ -80,12 +81,13 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 7.5rem 7.5rem 4.75rem;
   gap: 1rem;
-  padding: .55rem 1.25rem;
+  padding: .6rem var(--panel-px);
   background: var(--subtle);
   border-bottom: 1px solid var(--line);
   color: var(--muted);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: .02em;
 }
 
 .home-samples {
@@ -103,7 +105,7 @@
   grid-template-columns: minmax(0, 1fr) 7.5rem 7.5rem 4.75rem;
   align-items: center;
   gap: .5rem 1rem;
-  padding: .95rem 1.25rem;
+  padding: 1.05rem var(--panel-px);
   transition: background-color 110ms;
 }
 .home-sample-row:hover { background: var(--subtle); }
@@ -111,13 +113,16 @@
 .home-sample-main strong {
   display: block;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: -.005em;
   line-height: 1.45;
   color: var(--ink);
   overflow-wrap: anywhere;
+  transition: color 120ms;
 }
+.home-sample-row:hover .home-sample-main strong { color: var(--accent); }
 .home-sample-main p {
-  margin-top: .2rem;
+  margin-top: .25rem;
   color: var(--muted);
   font-size: 13px;
   line-height: 1.5;
@@ -135,8 +140,9 @@
   font-size: 11px;
 }
 .home-sample-budget b {
+  font-family: var(--font-display);
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--ink);
 }
 .home-sample-action {
@@ -146,10 +152,12 @@
   gap: .25rem;
   color: var(--accent);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
+.home-sample-action svg { transition: transform 140ms; }
 .home-sample-row:hover .home-sample-action { color: var(--accent-hover); }
+.home-sample-row:hover .home-sample-action svg { transform: translateX(2px); }
 
 .home-modules-strip {
   display: grid;
@@ -158,8 +166,8 @@
 .home-module-cell {
   display: flex;
   flex-direction: column;
-  gap: .3rem;
-  padding: .95rem 1.15rem;
+  gap: .35rem;
+  padding: 1.1rem 1.3rem;
   border-right: 1px solid var(--line);
   transition: background-color 110ms;
 }
@@ -172,12 +180,14 @@
   color: var(--ink);
   font-size: 13.5px;
   font-weight: 600;
+  transition: color 120ms;
 }
+.home-module-cell:hover .home-module-head { color: var(--accent); }
 .home-module-head svg { color: var(--accent); flex: none; }
 .home-module-cell p {
   color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 12.5px;
+  line-height: 1.55;
 }
 
 @media (max-width: 1023px) {
